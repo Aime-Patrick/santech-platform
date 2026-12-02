@@ -1,9 +1,11 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getServerEnv } from "@/lib/env";
 import { prisma } from "@/lib/db/prisma";
-import { createInvitationToken, invitationExpiresAt } from "@/lib/services/invitation-service";
-import { sendInvitationEmail } from "@/lib/email/invitation-email";
+import { quoteApplicationFee } from "@/lib/services/application-service";
+import { sendApplicationSubmittedEmail } from "@/lib/email/application-email";
+import { notifyApplicationReviewers } from "@/lib/services/notification-service";
+import { applicationPortalUrl, createApplicationPortalToken } from "@/lib/services/application-portal-service";
+import { resolveTrainingCourseSelection } from "@/lib/services/training-course-selection";
 
 const inquirySchema = z.object({
   name: z.string().trim().min(2).max(160),
@@ -39,38 +41,105 @@ export async function POST(request: Request) {
   const [firstName, ...rest] = parsed.data.name.split(/\s+/);
   const lastName = rest.join(" ") || firstName;
   const email = parsed.data.email.toLowerCase();
-  const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   const payload = parsed.data;
+  const courseTitle = payload.courses?.trim() || "Training application";
   const title = `Training inquiry from ${firstName} ${lastName}`;
-  let setupUrl: string | null = null;
+  const availableCourses = payload.courses?.trim()
+    ? await prisma.course.findMany({
+        where: { status: "PUBLISHED", catalogItem: { category: "Courses" } },
+        select: { id: true, title: true },
+      })
+    : [];
+  const selectedCourses = resolveTrainingCourseSelection(payload.courses, availableCourses);
+  if (payload.courses?.trim() && selectedCourses.length === 0) {
+    return NextResponse.json({ error: "The selected course is unavailable. Refresh the course page and submit again." }, { status: 400, headers: corsHeaders() });
+  }
+  const course = selectedCourses.length === 1 ? selectedCourses[0] : null;
+  let fee: Awaited<ReturnType<typeof quoteApplicationFee>>;
+  try {
+    fee = await quoteApplicationFee(selectedCourses.map(({ id }) => id));
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Could not calculate the application fee." }, { status: 409, headers: corsHeaders() });
+  }
+  const paymentStatus = fee.amount > 0 ? "DUE" : "NOT_REQUIRED";
+  const portalToken = createApplicationPortalToken();
 
-  if (!existing) {
-    const learnerRole = await prisma.role.findUnique({ where: { key: "learner" }, select: { id: true, name: true } });
-    if (!learnerRole) {
-      return NextResponse.json({ error: "Learner registration is not configured yet." }, { status: 503, headers: corsHeaders() });
-    }
-    const { token, tokenHash } = createInvitationToken();
-    const created = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({ data: { email, firstName, lastName, status: "INVITED" } });
-      const invitation = await tx.invitation.create({ data: { email, firstName, lastName, tokenHash, expiresAt: invitationExpiresAt(), userId: user.id, roles: { create: [{ roleId: learnerRole.id }] } } });
-      await tx.cmsEntry.create({ data: { contentType: "training-inquiry", title, status: "NEW", payload } });
-      await tx.application.create({ data: { applicantId: user.id, type: "TRAINING", status: "SUBMITTED", submittedAt: new Date(), coverLetter: JSON.stringify(payload) } });
-      return { userId: user.id, invitationId: invitation.id };
+  const created = await prisma.$transaction(async (tx) => {
+    const applicant = await tx.user.upsert({
+      where: { email },
+      update: {},
+      create: { email, firstName, lastName, phone: payload.phone || null, status: "INVITED" },
+      select: { id: true, firstName: true, lastName: true },
     });
-    setupUrl = `${getServerEnv().APP_URL.replace(/\/$/, "")}/accept-invite?token=${encodeURIComponent(token)}`;
-    try {
-      await sendInvitationEmail({ to: email, firstName, roleNames: [learnerRole.name], inviteUrl: setupUrl, expiresInDays: 7 });
-    } catch (error) {
-      console.error("[training-inquiries] Invitation email failed:", error);
-      await prisma.invitation.update({ where: { id: created.invitationId }, data: { revokedAt: new Date() } });
-      return NextResponse.json({ error: "We could not send the account setup email." }, { status: 502, headers: corsHeaders() });
-    }
-  } else {
-    await prisma.$transaction([
-      prisma.cmsEntry.create({ data: { contentType: "training-inquiry", title, status: "NEW", payload } }),
-      prisma.application.create({ data: { applicantId: existing.id, type: "TRAINING", status: "SUBMITTED", submittedAt: new Date(), coverLetter: JSON.stringify(payload) } }),
-    ]);
+    const linkedProfile = await tx.learnerProfile.findUnique({ where: { userId: applicant.id }, select: { id: true } });
+    const importedProfile = linkedProfile ? null : await tx.learnerProfile.findFirst({
+      where: { email: { equals: email, mode: "insensitive" }, userId: null },
+      select: { id: true },
+    });
+    const learnerProfile = linkedProfile
+      ? await tx.learnerProfile.update({
+          where: { id: linkedProfile.id },
+          data: { email, firstName: applicant.firstName, lastName: applicant.lastName, phone: payload.phone || null },
+          select: { id: true },
+        })
+      : importedProfile
+        ? await tx.learnerProfile.update({
+            where: { id: importedProfile.id },
+            data: { userId: applicant.id, email, firstName: applicant.firstName, lastName: applicant.lastName, phone: payload.phone || null, source: "ACCOUNT_LINKED" },
+            select: { id: true },
+          })
+        : await tx.learnerProfile.create({
+            data: { id: applicant.id, userId: applicant.id, email, firstName: applicant.firstName, lastName: applicant.lastName, phone: payload.phone || null, source: "APPLICATION" },
+            select: { id: true },
+          });
+    await tx.cmsEntry.create({ data: { contentType: "training-inquiry", title, status: "NEW", payload } });
+    const application = await tx.application.create({
+      data: {
+        applicantId: applicant.id,
+        learnerProfileId: learnerProfile.id,
+        type: "TRAINING",
+        courseId: course?.id,
+        status: "SUBMITTED",
+        feeAmount: fee.amount,
+        feeCurrency: fee.currency,
+        paymentStatus,
+        submittedAt: new Date(),
+        coverLetter: JSON.stringify(payload),
+      },
+      select: { id: true },
+    });
+    await tx.application.update({
+      where: { id: application.id },
+      data: {
+        portalTokenHash: portalToken.tokenHash,
+        portalTokenIssuedAt: portalToken.issuedAt,
+        portalTokenExpiresAt: portalToken.expiresAt,
+      },
+    });
+    return { applicationId: application.id, applicant };
+  });
+
+  try {
+    await notifyApplicationReviewers({ applicationId: created.applicationId, applicantName: `${firstName} ${lastName}`.trim(), detail: course?.title ?? courseTitle });
+  } catch (error) {
+    console.error("[training-inquiries] Reviewer notification failed:", error);
   }
 
-  return NextResponse.json({ ok: true, setupRequired: Boolean(setupUrl), message: setupUrl ? "Your request was received. Check your email to finish creating your learner account." : "Your request was received. Sign in to your learner account to continue." }, { status: 201, headers: corsHeaders() });
+  const portalUrl = applicationPortalUrl(portalToken.token);
+  let emailSent = true;
+  try {
+  await sendApplicationSubmittedEmail({ to: email, firstName, courseTitle: course?.title ?? courseTitle, portalUrl, feeAmount: fee.amount, feeCurrency: fee.currency });
+  } catch (error) {
+    emailSent = false;
+    console.error("[training-inquiries] Application email failed:", error);
+  }
+
+  return NextResponse.json({
+    ok: true,
+    emailSent,
+    portalUrl,
+    message: emailSent
+      ? "Application received. Check your email for payment instructions and your secure application link."
+      : "Application received. Save your secure link to upload proof of payment and track your status.",
+  }, { status: 201, headers: corsHeaders() });
 }

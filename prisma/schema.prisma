@@ -89,44 +89,85 @@ enum ApplicationStatus {
   WITHDRAWN
 }
 
+enum ApplicationPaymentStatus {
+  UNCONFIRMED
+  NOT_REQUIRED
+  DUE
+  PROOF_SUBMITTED
+  VERIFIED
+  REJECTED
+}
+
 enum CertificateStatus {
   ISSUED
   REVOKED
 }
 
+enum LearnerRecordStatus {
+  ACTIVE
+  INACTIVE
+}
+
 model User {
-  id                   String             @id @default(cuid())
-  email                String             @unique
-  passwordHash         String?
-  firstName            String
-  lastName             String
-  phone                String?
-  status               UserStatus         @default(ACTIVE)
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
-  roles                UserRole[]
-  sessions             Session[]
-  passwordResetTokens  PasswordResetToken[]
-  enrollments          Enrollment[]       @relation("LearnerEnrollments")
-  applications         Application[]      @relation("ApplicantApplications")
-  courseAssignments    CourseInstructor[]
-  cohortAssignments    CohortInstructor[]
-  cohortMemberships    CohortMember[]
-  lessonProgress       LessonProgress[]
-  grades               Grade[]            @relation("LearnerGrades")
-  givenGrades          Grade[]            @relation("GradeMarker")
-  attendanceRecords    Attendance[]       @relation("LearnerAttendance")
-  markedAttendance     Attendance[]       @relation("AttendanceMarker")
-  issuedCertificates   Certificate[]      @relation("CertificateIssuer")
-  certificates         Certificate[]      @relation("CertificateLearner")
-  notifications        Notification[]
-  auditLogs            AuditLog[]         @relation("AuditActor")
-  reviewedApplications Application[]      @relation("ApplicationReviewer")
-  courseReviews        CourseReview[]     @relation("CourseReviews")
-  courseComments       CourseComment[]    @relation("CourseComments")
-  externalIdentities   ExternalIdentity[]
-  invitationsSent      Invitation[]       @relation("InvitationSender")
-  invitationsReceived  Invitation[]       @relation("InvitationRecipient")
+  id                          String               @id @default(cuid())
+  email                       String               @unique
+  passwordHash                String?
+  firstName                   String
+  lastName                    String
+  phone                       String?
+  status                      UserStatus           @default(ACTIVE)
+  createdAt                   DateTime             @default(now())
+  updatedAt                   DateTime             @updatedAt
+  roles                       UserRole[]
+  sessions                    Session[]
+  passwordResetTokens         PasswordResetToken[]
+  applications                Application[]        @relation("ApplicantApplications")
+  courseAssignments           CourseInstructor[]
+  cohortAssignments           CohortInstructor[]
+  givenGrades                 Grade[]              @relation("GradeMarker")
+  markedAttendance            Attendance[]         @relation("AttendanceMarker")
+  issuedCertificates          Certificate[]        @relation("CertificateIssuer")
+  notifications               Notification[]
+  auditLogs                   AuditLog[]           @relation("AuditActor")
+  reviewedApplications        Application[]        @relation("ApplicationReviewer")
+  verifiedApplicationPayments Application[]        @relation("ApplicationPaymentVerifier")
+  learnerProfile              LearnerProfile?      @relation("LearnerAccount")
+  createdLearnerProfiles      LearnerProfile[]     @relation("LearnerCreator")
+  externalIdentities          ExternalIdentity[]
+  invitationsSent             Invitation[]         @relation("InvitationSender")
+  invitationsReceived         Invitation[]         @relation("InvitationRecipient")
+}
+
+model LearnerProfile {
+  id                String              @id @default(cuid())
+  userId            String?             @unique
+  externalRef       String?
+  firstName         String
+  lastName          String
+  email             String?
+  phone             String?
+  schoolName        String?
+  notes             String?             @db.Text
+  status            LearnerRecordStatus @default(ACTIVE)
+  source            String              @default("MANUAL")
+  createdById       String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  account           User?               @relation("LearnerAccount", fields: [userId], references: [id], onDelete: SetNull)
+  createdBy         User?               @relation("LearnerCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  enrollments       Enrollment[]
+  applications      Application[]
+  cohortMemberships CohortMember[]
+  lessonProgress    LessonProgress[]
+  grades            Grade[]             @relation("LearnerGrades")
+  attendanceRecords Attendance[]        @relation("LearnerAttendance")
+  certificates      Certificate[]       @relation("CertificateLearner")
+  courseReviews     CourseReview[]      @relation("CourseReviews")
+  courseComments    CourseComment[]     @relation("CourseComments")
+
+  @@index([email])
+  @@index([externalRef])
+  @@index([status, lastName, firstName])
 }
 
 model ExternalIdentity {
@@ -400,6 +441,8 @@ model CatalogItem {
   details            Json?
   courseSeries       Json?
   courseTestimonials Json?
+  feeAmount          Int?
+  feeCurrency        String                 @default("RWF")
   createdAt          DateTime               @default(now())
   updatedAt          DateTime               @updatedAt
   imageAsset         MediaAsset?            @relation("CatalogImage", fields: [imageAssetId], references: [id], onDelete: SetNull)
@@ -408,6 +451,7 @@ model CatalogItem {
   skills             CatalogItemSkill[]
   tools              CatalogItemTool[]
   programCourses     CatalogProgramCourse[] @relation("ProgramCourses")
+  cohorts            Cohort[]
 
   @@index([status, sortOrder])
   @@index([categoryId])
@@ -506,7 +550,7 @@ model CourseReview {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
   course    Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  learner   User         @relation("CourseReviews", fields: [learnerId], references: [id], onDelete: Cascade)
+  learner   LearnerProfile @relation("CourseReviews", fields: [learnerId], references: [id], onDelete: Cascade)
 
   @@unique([courseId, learnerId])
   @@index([courseId, status])
@@ -521,7 +565,7 @@ model CourseComment {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
   course    Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  learner   User         @relation("CourseComments", fields: [learnerId], references: [id], onDelete: Cascade)
+  learner   LearnerProfile @relation("CourseComments", fields: [learnerId], references: [id], onDelete: Cascade)
 
   @@index([courseId, status, createdAt])
 }
@@ -539,14 +583,16 @@ model CourseInstructor {
 
 model Cohort {
   id           String             @id @default(cuid())
-  courseId     String
+  programId    String?
+  courseId     String?
   name         String
   startsAt     DateTime?
   endsAt       DateTime?
   status       CohortStatus       @default(PLANNED)
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
-  course       Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  program      CatalogItem?       @relation(fields: [programId], references: [id], onDelete: Cascade)
+  course       Course?            @relation(fields: [courseId], references: [id], onDelete: Cascade)
   instructors  CohortInstructor[]
   members      CohortMember[]
   enrollments  Enrollment[]
@@ -554,6 +600,8 @@ model Cohort {
   applications Application[]
 
   @@unique([courseId, name])
+  @@index([programId, name])
+  @@index([programId, status, startsAt])
   @@index([status, startsAt])
 }
 
@@ -573,27 +621,30 @@ model CohortMember {
   learnerId String
   joinedAt  DateTime @default(now())
   cohort    Cohort   @relation(fields: [cohortId], references: [id], onDelete: Cascade)
-  learner   User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  learner   LearnerProfile @relation(fields: [learnerId], references: [id], onDelete: Cascade)
 
   @@id([cohortId, learnerId])
   @@index([learnerId])
 }
 
 model Enrollment {
-  id          String           @id @default(cuid())
-  learnerId   String
-  courseId    String
-  cohortId    String?
-  status      EnrollmentStatus @default(PENDING)
-  appliedAt   DateTime         @default(now())
-  approvedAt  DateTime?
-  completedAt DateTime?
-  notes       String?
-  learner     User             @relation("LearnerEnrollments", fields: [learnerId], references: [id], onDelete: Cascade)
-  course      Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  cohort      Cohort?          @relation(fields: [cohortId], references: [id], onDelete: SetNull)
-  certificate Certificate?
+  id            String           @id @default(cuid())
+  learnerId     String
+  courseId      String
+  cohortId      String?
+  status        EnrollmentStatus @default(PENDING)
+  appliedAt     DateTime         @default(now())
+  approvedAt    DateTime?
+  completedAt   DateTime?
+  notes         String?
+  applicationId String?
+  learner       LearnerProfile   @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  course        Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  cohort        Cohort?          @relation(fields: [cohortId], references: [id], onDelete: SetNull)
+  application   Application?     @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  certificate   Certificate?
 
+  @@unique([applicationId, courseId])
   @@index([learnerId, status])
   @@index([courseId, status])
   @@index([cohortId, status])
@@ -604,7 +655,7 @@ model LessonProgress {
   lessonId    String
   completedAt DateTime?
   updatedAt   DateTime  @updatedAt
-  learner     User      @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  learner     LearnerProfile @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   lesson      Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
 
   @@id([learnerId, lessonId])
@@ -620,7 +671,7 @@ model Grade {
   gradedById String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
-  learner    User     @relation("LearnerGrades", fields: [learnerId], references: [id], onDelete: Cascade)
+  learner    LearnerProfile @relation("LearnerGrades", fields: [learnerId], references: [id], onDelete: Cascade)
   lesson     Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   gradedBy   User?    @relation("GradeMarker", fields: [gradedById], references: [id], onDelete: SetNull)
 
@@ -641,7 +692,7 @@ model Attendance {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   cohort      Cohort           @relation(fields: [cohortId], references: [id], onDelete: Cascade)
-  learner     User             @relation("LearnerAttendance", fields: [learnerId], references: [id], onDelete: Cascade)
+  learner     LearnerProfile   @relation("LearnerAttendance", fields: [learnerId], references: [id], onDelete: Cascade)
   lesson      Lesson?          @relation(fields: [lessonId], references: [id], onDelete: SetNull)
   markedBy    User?            @relation("AttendanceMarker", fields: [markedById], references: [id], onDelete: SetNull)
 
@@ -650,27 +701,43 @@ model Attendance {
 }
 
 model Application {
-  id           String            @id @default(cuid())
-  applicantId  String
-  courseId     String?
-  cohortId     String?
-  type         ApplicationType
-  status       ApplicationStatus @default(DRAFT)
-  coverLetter  String?
-  reviewNotes  String?
-  submittedAt  DateTime?
-  reviewedAt   DateTime?
-  reviewedById String?
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
-  applicant    User              @relation("ApplicantApplications", fields: [applicantId], references: [id], onDelete: Cascade)
-  course       Course?           @relation(fields: [courseId], references: [id], onDelete: SetNull)
-  cohort       Cohort?           @relation(fields: [cohortId], references: [id], onDelete: SetNull)
-  reviewedBy   User?             @relation("ApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  files        ApplicationFile[]
+  id                   String                   @id @default(cuid())
+  applicantId          String
+  courseId             String?
+  cohortId             String?
+  type                 ApplicationType
+  status               ApplicationStatus        @default(DRAFT)
+  coverLetter          String?
+  reviewNotes          String?
+  submittedAt          DateTime?
+  reviewedAt           DateTime?
+  reviewedById         String?
+  feeAmount            Int?
+  feeCurrency          String                   @default("RWF")
+  paymentStatus        ApplicationPaymentStatus @default(UNCONFIRMED)
+  paymentReviewedAt    DateTime?
+  paymentReviewedById  String?
+  paymentReviewNote    String?
+  portalTokenHash      String?                  @unique
+  portalTokenIssuedAt  DateTime?
+  portalTokenExpiresAt DateTime?
+  accountSetupAt       DateTime?
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+  applicant            User                     @relation("ApplicantApplications", fields: [applicantId], references: [id], onDelete: Cascade)
+  learnerProfileId     String?
+  learnerProfile       LearnerProfile?          @relation(fields: [learnerProfileId], references: [id], onDelete: SetNull)
+  course               Course?                  @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  cohort               Cohort?                  @relation(fields: [cohortId], references: [id], onDelete: SetNull)
+  reviewedBy           User?                    @relation("ApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  paymentReviewedBy    User?                    @relation("ApplicationPaymentVerifier", fields: [paymentReviewedById], references: [id], onDelete: SetNull)
+  files                ApplicationFile[]
+  enrollments          Enrollment[]
 
   @@index([applicantId, status])
   @@index([type, status])
+  @@index([paymentStatus, submittedAt])
+  @@index([portalTokenExpiresAt])
 }
 
 model ApplicationFile {
@@ -682,10 +749,20 @@ model ApplicationFile {
   bytes         Int
   cloudinaryId  String
   secureUrl     String
+  category      String      @default("SUPPORTING_DOCUMENT")
   createdAt     DateTime    @default(now())
   application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
   @@index([applicationId])
+}
+
+model ApplicationPaymentSettings {
+  id             String   @id @default("default")
+  instructions   String   @default("") @db.Text
+  paymentMethods Json     @default("[]")
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model Certificate {
@@ -701,7 +778,7 @@ model Certificate {
   issuedById     String?
   cloudinaryId   String?
   secureUrl      String?
-  learner        User              @relation("CertificateLearner", fields: [learnerId], references: [id], onDelete: Cascade)
+  learner        LearnerProfile    @relation("CertificateLearner", fields: [learnerId], references: [id], onDelete: Cascade)
   course         Course            @relation(fields: [courseId], references: [id], onDelete: Cascade)
   enrollment     Enrollment        @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
   issuedBy       User?             @relation("CertificateIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
@@ -710,16 +787,30 @@ model Certificate {
 }
 
 model Notification {
-  id        String    @id @default(cuid())
-  userId    String
-  title     String
-  message   String
-  type      String
-  readAt    DateTime?
-  createdAt DateTime  @default(now())
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id           String    @id @default(cuid())
+  userId       String
+  title        String
+  message      String
+  type         String
+  resourceType String?
+  resourceId   String?
+  readAt       DateTime?
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt, createdAt])
+}
+
+model EmailTemplate {
+  event       String   @id
+  name        String
+  subject     String   @db.Text
+  html        String   @db.Text
+  text        String   @db.Text
+  isEnabled   Boolean  @default(true)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 model CmsEntry {
@@ -756,24 +847,23 @@ model AuditLog {
   @@index([actorId, createdAt])
 }
 
-
-
 model AppointmentType {
-  id              String             @id @default(cuid())
-  slug            String             @unique
+  id              String                    @id @default(cuid())
+  slug            String                    @unique
   title           String
   description     String?
-  durationMinutes Int                @default(30)
-  timezone        String             @default("Africa/Kigali")
+  durationMinutes Int                       @default(30)
+  timezone        String                    @default("Africa/Kigali")
   locationLabel   String?
   locationUrl     String?
-  status          AppointmentStatus  @default(DRAFT)
+  status          AppointmentStatus         @default(DRAFT)
   hostId          String
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
   publishedAt     DateTime?
   availability    AppointmentAvailability[]
   bookings        AppointmentBooking[]
+
   @@index([hostId, status])
 }
 
@@ -784,12 +874,13 @@ model AppointmentAvailability {
   startMinute       Int
   endMinute         Int
   appointmentType   AppointmentType @relation(fields: [appointmentTypeId], references: [id], onDelete: Cascade)
+
   @@unique([appointmentTypeId, weekday, startMinute, endMinute])
   @@index([appointmentTypeId, weekday])
 }
 
 model AppointmentBooking {
-  id                String                    @id @default(cuid())
+  id                String                   @id @default(cuid())
   appointmentTypeId String
   attendeeId        String?
   attendeeName      String
@@ -799,9 +890,10 @@ model AppointmentBooking {
   timezone          String
   notes             String?
   status            AppointmentBookingStatus @default(CONFIRMED)
-  createdAt         DateTime                  @default(now())
-  updatedAt         DateTime                  @updatedAt
-  appointmentType   AppointmentType           @relation(fields: [appointmentTypeId], references: [id], onDelete: Cascade)
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  appointmentType   AppointmentType          @relation(fields: [appointmentTypeId], references: [id], onDelete: Cascade)
+
   @@unique([appointmentTypeId, startsAt])
   @@index([attendeeEmail, startsAt])
   @@index([appointmentTypeId, startsAt, status])

@@ -1,4 +1,4 @@
-import type { CatalogItem, CatalogItemInput, CatalogListResponse, CatalogDetailResponse } from "../types";
+import type { CatalogItem, CatalogItemInput, CatalogListResponse, CatalogDetailResponse, CatalogProgramCourses } from "../types";
 
 export type CatalogOptions = { categories: Array<{ id: string; name: string; slug: string }>; skills: Array<{ id: string; name: string; slug: string }>; tools: Array<{ id: string; name: string; slug: string }> };
 
@@ -18,6 +18,17 @@ export async function getCatalogOptions(): Promise<CatalogOptions> {
 
 export async function getCatalogItems(): Promise<CatalogListResponse> {
   return request<CatalogListResponse>("/api/admin/catalog");
+}
+
+export async function getProgramCourses(programId: string): Promise<{ data: CatalogProgramCourses }> {
+  return request<{ data: CatalogProgramCourses }>(`/api/admin/catalog/${encodeURIComponent(programId)}/courses`);
+}
+
+export async function linkCourseToProgram({ programId, courseId }: { programId: string; courseId: string }) {
+  return request<{ data: { programId: string; courseId: string } }>(`/api/admin/catalog/${encodeURIComponent(programId)}/courses`, {
+    method: "POST",
+    body: JSON.stringify({ courseId }),
+  });
 }
 
 export async function getCatalogItem(slug: string): Promise<CatalogDetailResponse> {

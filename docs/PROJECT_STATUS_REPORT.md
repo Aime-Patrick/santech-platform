@@ -1,104 +1,43 @@
-# SAN TECH Platform — Feature Status Report
+# SAN TECH Platform — Project Status
 
-**Date:** 27 Oct 2026
-**Stack:** Next.js (App Router) · PostgreSQL (Prisma) · TanStack Query · shadcn UI · Cloudinary · Resend
+**Updated:** 20 November 2026
+**Basis:** Source-code review. This is not a production end-to-end test report.
 
----
+## Working areas
 
-## 1. Working Features ✅
+- Authentication, sessions, role-based permissions, user administration, SSO handoff, and password reset.
+- Programs and course pathways, curriculum authoring, publishing, enrollment, learner progress, cohorts, attendance, and certificates.
+- Application review and approval, reviewer assignment, bulk transitions, notifications, and audit history.
+- Website content administration and public APIs for published content, site settings, catalog data, media, certificates, and contact information.
+- Cloudinary media library with folders, image/video previews, replacement, bulk folder moves, and deletion.
+- Appointment schedules, availability, public booking, and day/week/month calendar views.
+- Dashboard reports with basic metrics and CSV export.
 
-### Authentication & Accounts
-- ✅ Email/password registration with email verification (Resend)
-- ✅ Login, SSO login, forgot/reset password
-- ✅ Session-based auth with role & permission checks
-- ✅ User management (list, create, update, activate/deactivate)
-- ✅ Role-based access control (granular permissions, permission matrix editor)
-- ✅ Admin password reset for users
+## Incomplete or limited
 
-### Courses & Curriculum
-- ✅ Course create/edit (drawer + detail page), publish / draft / archive lifecycle
-- ✅ Lesson builder (modules → lessons, ordering, types, free-preview flags)
-- ✅ Course media assets, requirements/outcomes, instructors (assign/replace)
-- ✅ Course reviews & ratings with admin moderation (approve/reject)
-- ✅ Course comments (learner Q&A, admin reply/hide)
-- ✅ Course feedback analytics
+- **Manual receipt review:** There is no payment gateway or online charge in scope. The intended enrollment/payment-evidence flow—applicant uploads a receipt or image and staff approve or reject it—is not implemented in the current codebase.
+- **Reports:** Basic metrics and CSV export exist; advanced cohort analytics, completion funnels, and PDF export are not implemented.
+- **People management:** Instructor assignment and learner enrollment/progress exist, but dedicated instructor-directory/profile and learner-directory/profile modules are not present.
+- **Communications and integrations:** Transactional email exists. Broadcast email campaigns and a general admin interface for configuring webhooks are not implemented. Existing application/review notifications are narrower than a configurable webhook system.
+- **Certificate verification:** Public certificate verification exists; QR codes on certificates are not implemented.
+- **Quality and responsive coverage:** A complete automated unit/end-to-end test suite and a comprehensive mobile-responsive polish pass are still outstanding.
+- **Website content parity:** The public website reads published content from Platform, but several pages retain local fallback copy/data and fixed navigation/footer content. When Platform content is absent or its API is unreachable, those fallbacks can appear instead; this can conceal stale or missing Platform records.
+- **Legacy CMS retirement:** The public website no longer has a live Strapi content client. However, old CMS deployment/SSO and migration tooling remain in the workspace and should only be retired after verifying they are no longer used.
 
-### Cohorts, Attendance & Certificates
-- ✅ Cohort create/manage, assign learners, set schedule
-- ✅ Attendance marking with per-date bulk marking, CSV export
-- ✅ Learner progress tracking (lesson completion, per-cohort rates)
-- ✅ Certificate issue (manual + automatic at 100% progress), PDF generation, revoke, public verify page
+## Not in scope
 
-### Enrollment & Applications
-- ✅ Learner enrollment (own progress + mark lessons complete)
-- ✅ Admin enrollment (assign learner to cohort), enrollment detail page with action panel
-- ✅ Application review queue (approve/reject with bulk actions), status change with notification
-- ✅ Reviewer assignment, bulk transitions, audit trail
+- A payment gateway or automatic payment processing. Enrollment decisions are intended to be based on uploaded evidence and staff approval, not a platform charge.
 
-### Public Catalog & Website
-- ✅ Public catalog: browse/filter/search published courses (skills, tools, categories, free/paid)
-- ✅ Course detail pages from catalog (SEO-friendly slugs)
-- ✅ Platform option sets (skills, tools, categories with taxonomy organization)
+## Follow-up priorities
 
-### Media Library
-- ✅ Upload to Cloudinary (direct + server-side), thumbnails, metadata
-- ✅ Grid + table views, search/filter by type and folder
-- ✅ Details sheet: caption & alt-text editing, copy link, download, delete (with Cloudinary cleanup), video playback controls and autoplay
-- ✅ Folder management (create/rename/move/delete), multi-select delete, asset replacement, and bulk move to folder
+1. Add receipt/image submission and a staff approval/rejection workflow, including secure file handling and clear applicant status.
+2. Make Platform content authoritative on the public website; remove or explicitly label fallback content and expose remaining editable navigation/footer settings.
+3. Complete reports, people-management modules, communications/integration tooling, and certificate QR support according to product priority.
+4. Add automated tests and finish responsive QA across the operational dashboard.
+5. Retire the legacy CMS only after confirming production does not rely on its SSO, deployment app, or migration artifacts.
 
-### Website Content Manager (SAN HUB)
-- ✅ Catalog content CRUD (articles, videos, resources) with publish states
-- ✅ Categories, skills, tags, sources, education levels, program–course links
-- ✅ Media library embedded in content editor
-- ✅ Public API: option sets, catalog list, course detail
+## Recent implementation notes
 
-### Appointments
-- ✅ Appointment types with availability windows (per weekday, time ranges)
-- ✅ Public booking flow + booking confirmation page
-- ✅ Admin calendar (month/week/day views)
-- ✅ **Google Calendar–style drag-to-select** on the time grid: drag across hours *and* multiple days, edge auto-scroll, opens schedule dialog with selection prefilled
-
-### Platform / System
-- ✅ Audit log viewer (who did what, when)
-- ✅ Platform settings page (storage modes, timezone, branding)
-- ✅ Dashboard home with permission-filtered metric cards
-- ✅ Training inquiry system (public form → admin review → email reply)
-- ✅ Migration tooling (Strapi → platform content migration scripts)
-- ✅ Secure file proxy for S3/Supabase-stored private materials
-
----
-
-## 2. Partially Working 🟡
-
-- 🟡 Admin reports — core metrics and CSV export are available; advanced analytics and PDF export remain planned
-
-## 3. Expected but Not Yet Implemented 🔴
-
-- 🔴 Instructor management module (dedicated instructors directory + profiles)
-- 🔴 Learner management module (dedicated learner directory + profile pages)
-- 🔴 Revenue & sales tracking (pricing, transactions, revenue dashboards)
-- 🔴 Email campaign management (broadcast campaigns; only transactional emails exist)
-- 🔴 Payment gateway integration (courses are currently free)
-- 🔴 Certificate QR codes
-- 🔴 Webhook management (status webhooks exist for reviews/applications only)
-- 🔴 Advanced admin reports (completion funnels, PDF export, and deeper cohort analytics)
-- 🔴 Mobile-responsive polish pass for all dashboard pages
-- 🔴 Automated test suite (no unit/e2e tests yet)
-
----
-
-## 4. Recent Fixes (this sprint)
-
-- 🔧 Video assets consolidated in the Media Library with autoplay previews and playable detail drawer
-- 🔧 Media replacement and bulk move-to-folder actions wired to Cloudinary and Prisma
-- 🔧 Learner reports now support live filtering, KPI metrics, and CSV export
-
-- 🔧 Media details-sheet actions wired and working (save/delete/copy/download)
-- 🔧 Card menus rebuilt with dropdown component (auto-positions, no clipping)
-- 🔧 Schedule dialogs: submit button fixed + visible error messages (silent failures removed)
-- 🔧 File encoding issue fixed that was blocking the cloud build
-- 🔧 Database migration added for media captions
-
----
-
-*Prepared for internal review. For questions on any item, ask the development team.*
+- Media replacement and bulk move-to-folder operations are wired to the media backend.
+- Video assets are playable in the Media Library and asset details drawer.
+- Course slugs are generated from the course title by the Platform API; the create form should not ask administrators to enter one.

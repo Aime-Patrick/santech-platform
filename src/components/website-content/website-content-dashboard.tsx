@@ -15,9 +15,13 @@ import {
   Settings2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { PublishedBadge } from "@/components/shared/status-badge";
+import {
+  ReusableDataTable,
+  type ReusableDataTableColumn,
+} from "@/components/shared/reusable-data-table";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,6 +46,7 @@ type WebsiteEntry = {
   title: string | null;
   status: string;
   sourceUpdatedAt: string | null;
+  updatedAt: string;
   payload: unknown;
 };
 
@@ -72,22 +77,10 @@ function formatDate(value: string | null | undefined) {
 
 function StatusBadge({ status }: { status: string }) {
   if (status === "PUBLISHED")
-    return (
-      <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-        Published
-      </span>
-    );
+    return <PublishedBadge />;
   if (status === "ARCHIVED")
-    return (
-      <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
-        Archived
-      </span>
-    );
-  return (
-    <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-      Draft
-    </span>
-  );
+    return <Badge variant="secondary">Archived</Badge>;
+  return <Badge variant="outline">Draft</Badge>;
 }
 
 // ─── Row Actions Dropdown ─────────────────────────────────────────────────────
@@ -164,42 +157,24 @@ function EntryActions({
 
 // ─── Empty State ─────────────────────────────────────────────────────────────
 
-function EmptyState({ label, onCreate }: { label: string; onCreate: () => void }) {
+function EmptyState({ label, actionLabel, onCreate }: { label: string; actionLabel?: string; onCreate: () => void }) {
   return (
     <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-white">
       <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-slate-100">
         <FileText className="size-6 text-slate-400" />
       </div>
       <p className="text-sm font-medium text-slate-700">No {label.toLowerCase()} entries yet</p>
-      <p className="mt-1 text-xs text-slate-400">Create your first entry to get started.</p>
+      <p className="mt-1 text-xs text-slate-400">{actionLabel ? "Add the current SAN HUB slides as editable drafts." : "Create your first entry to get started."}</p>
       <Button
+        type="button"
         onClick={onCreate}
         variant="outline"
         size="sm"
         className="mt-5 border-[#d9d7ff] text-[#4a45ff] hover:bg-[#f0efff]"
       >
         <Plus className="size-3.5" />
-        Create entry
+        {actionLabel ?? "Create entry"}
       </Button>
-    </div>
-  );
-}
-
-// ─── Loading Skeleton ─────────────────────────────────────────────────────────
-
-function TableSkeleton() {
-  return (
-    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-      <div className="border-b border-slate-100 px-4 py-3">
-        <div className="h-4 w-32 animate-pulse rounded bg-slate-100" />
-      </div>
-      {[...Array(5)].map((_, i) => (
-        <div key={i} className="flex items-center gap-4 border-b border-slate-50 px-4 py-3 last:border-0">
-          <div className="h-3.5 w-48 animate-pulse rounded bg-slate-100" />
-          <div className="h-3.5 w-24 animate-pulse rounded bg-slate-100" />
-          <div className="ml-auto h-5 w-16 animate-pulse rounded-full bg-slate-100" />
-        </div>
-      ))}
     </div>
   );
 }
@@ -232,7 +207,51 @@ export function WebsiteContentDashboard() {
 
   // ── Create new entry → navigate straight to editor ──────────────────────
   const isSiteSetting = contentType === "site-setting";
+  const isSiteStat = contentType === "site-stat";
+  const isDrivingChangeStory = contentType === "driving-change-story";
+  const isDrivingChangeTopic = contentType === "driving-change-topic";
   const isCertificate = contentType === "certificate";
+  const isRecognition = contentType === "recognition";
+  const isSanHubHeroSlide = contentType === "san-hub-hero-slide";
+
+  const sanHubHeroStarters = [
+    {
+      title: "Learn by doing.",
+      payload: {
+        title: "Learn by doing.",
+        eyebrow: "Practical learning",
+        description: "Focused pathways and project-based learning.",
+        cta: "See learning pathways",
+        href: "/san-hub/courses",
+        image: "/images/techforwardlive2026-photo-download-1of1/Highlights/CEPSTUDIO(132).jpg",
+        sortOrder: 0,
+      },
+    },
+    {
+      title: "Build the next idea.",
+      payload: {
+        title: "Build the next idea.",
+        eyebrow: "Trending programs",
+        description: "Practical programs for testing and building solutions.",
+        cta: "Explore programs",
+        href: "/san-hub?section=programs",
+        image: "/images/techforwardlive2026-photo-download-1of1/Highlights/CEPSTUDIO(178).jpg",
+        sortOrder: 1,
+      },
+    },
+    {
+      title: "Grow useful capability.",
+      payload: {
+        title: "Grow useful capability.",
+        eyebrow: "Featured courses",
+        description: "Courses, mentorship, and community for practical digital skills.",
+        cta: "Explore courses",
+        href: "/san-hub/courses",
+        image: "/images/techforwardlive2026-photo-download-1of1/Highlights/CEPSTUDIO(154).jpg",
+        sortOrder: 2,
+      },
+    },
+  ] as const;
 
   function handleCreate() {
     const defaultPayload = isSiteSetting
@@ -250,6 +269,28 @@ export function WebsiteContentDashboard() {
           calendlyUrl: "",
           companyProfilePdf: null,
         }
+      : isSiteStat
+        ? { value: 0, suffix: "", label: "" }
+      : isDrivingChangeStory
+        ? {
+            title: "",
+            slug: "",
+            sectionKey: "impact",
+            category: "",
+            categoryLabel: "",
+            publishedDate: "",
+            readingTime: "3 min read",
+            coverImage: null,
+            coverImageAlt: "",
+            excerpt: "",
+            location: "",
+            institution: "",
+            body: [],
+            statLabel: "",
+            statValue: "",
+          }
+      : isDrivingChangeTopic
+        ? { topicId: "", sectionKey: "impact", label: "", subtitle: "", sortOrder: 0 }
       : isCertificate
         ? {
             title: "New certificate",
@@ -262,12 +303,31 @@ export function WebsiteContentDashboard() {
             imageAlt: "",
             file: null,
           }
-        : {};
+        : isRecognition
+          ? {
+              title: "New recognition",
+              year: "",
+              description: "",
+              badge: "",
+              image: null,
+              imageAlt: "",
+            }
+          : isSanHubHeroSlide
+            ? {
+                title: "New SAN HUB hero slide",
+                eyebrow: "Practical learning",
+                description: "Focused pathways and project-based learning.",
+                cta: "See learning pathways",
+                href: "/san-hub/courses",
+                image: null,
+                sortOrder: entries.length,
+              }
+          : {};
 
     createMutation.mutate(
       {
         contentType: contentType ?? "page",
-        title: isSiteSetting ? "SAN TECH Site Settings" : isCertificate ? "New certificate" : "New entry",
+        title: isSiteSetting ? "SAN TECH Site Settings" : isSiteStat ? "New site stat" : isDrivingChangeStory ? "New Driving Change story" : isDrivingChangeTopic ? "New Driving Change topic" : isCertificate ? "New certificate" : isRecognition ? "New recognition" : isSanHubHeroSlide ? "New SAN HUB hero slide" : "New entry",
         slug: isSiteSetting ? "site-settings" : null,
         payload: defaultPayload,
         status: isSiteSetting ? "PUBLISHED" : "DRAFT",
@@ -283,6 +343,28 @@ export function WebsiteContentDashboard() {
   }
 
   // ── Duplicate ────────────────────────────────────────────────────────────
+  async function handleCreateSanHubHeroStarters() {
+    const existingTitles = new Set(entries.map((entry) => entry.title));
+    let firstCreatedId: string | undefined;
+    try {
+      for (const slide of sanHubHeroStarters) {
+        if (existingTitles.has(slide.title)) continue;
+        const result = await createMutation.mutateAsync({
+          contentType: "san-hub-hero-slide",
+          title: slide.title,
+          payload: slide.payload,
+          status: "DRAFT",
+        });
+        firstCreatedId ??= result.data.id;
+      }
+      if (firstCreatedId) {
+        router.push(`/dashboard/website-content/${firstCreatedId}?type=san-hub-hero-slide`);
+      }
+    } catch {
+      // The mutation error is displayed in the dashboard; a retry skips slides already created.
+    }
+  }
+
   function handleDuplicate(entry: WebsiteEntry) {
     createMutation.mutate(
       {
@@ -308,46 +390,50 @@ export function WebsiteContentDashboard() {
     deleteMutation.mutate(entry.id);
   }
 
-  // ── Columns ──────────────────────────────────────────────────────────────
-  const columns: DataTableColumn<WebsiteEntry>[] = [
+  const columns: ReusableDataTableColumn<WebsiteEntry>[] = [
+    ...(isSanHubHeroSlide ? [{
+      id: "sortOrder",
+      header: "Order",
+      className: "w-20 tabular-nums text-muted-foreground",
+      cell: (entry: WebsiteEntry) => {
+        const payload = payloadOf(entry);
+        return typeof payload.sortOrder === "number" ? payload.sortOrder + 1 : "—";
+      },
+    }] : []),
     {
       id: "title",
       header: "Title",
-      accessorKey: "title",
+      headerClassName: "w-[58%]",
       cell: (entry) => (
         <Link
           href={`/dashboard/website-content/${entry.id}?type=${contentType ?? entry.contentType}`}
-          className="font-medium text-slate-900 hover:text-[#4a45ff]"
+          className="font-medium text-foreground transition-colors hover:text-primary"
         >
-          {entry.title ?? <span className="italic text-slate-400">Untitled</span>}
+          {entry.title ?? (
+            <span className="italic text-muted-foreground">Untitled</span>
+          )}
         </Link>
-      ),
-    },
-    {
-      id: "slug",
-      header: "Slug",
-      accessorKey: "slug",
-      cell: (entry) => (
-        <span className="font-mono text-xs text-slate-500">{entry.slug ?? "—"}</span>
       ),
     },
     {
       id: "updatedAt",
       header: "Last updated",
-      accessorKey: "sourceUpdatedAt",
       cell: (entry) => (
-        <span className="text-sm text-slate-500">{formatDate(entry.sourceUpdatedAt)}</span>
+        <span className="text-sm text-muted-foreground">
+          {formatDate(entry.updatedAt ?? entry.sourceUpdatedAt)}
+        </span>
       ),
     },
     {
       id: "status",
       header: "Status",
-      accessorKey: "status",
       cell: (entry) => <StatusBadge status={entry.status} />,
     },
     {
       id: "actions",
-      header: "",
+      header: <span className="sr-only">Actions</span>,
+      headerClassName: "w-10 text-right",
+      className: "text-right",
       cell: (entry) => (
         <EntryActions
           entry={entry}
@@ -378,14 +464,22 @@ export function WebsiteContentDashboard() {
         </div>
 
         <Button
+          type="button"
           onClick={handleCreate}
           disabled={createMutation.isPending}
           className="bg-[#4a45ff] text-white shadow-sm hover:bg-[#3934db] disabled:opacity-60"
         >
           <Plus className="size-4" />
-          {createMutation.isPending ? "Creating…" : "New entry"}
+          {createMutation.isPending ? "Creating…" : isSanHubHeroSlide ? "New slide" : "New entry"}
         </Button>
       </header>
+
+      {createMutation.isError && isSanHubHeroSlide ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-foreground">
+          <span>Could not create the slide. {createMutation.error.message}</span>
+          <Button type="button" variant="outline" onClick={() => void handleCreateSanHubHeroStarters()}>Retry starter slides</Button>
+        </div>
+      ) : null}
 
       {/* Toolbar */}
       <div className="flex items-center gap-3">
@@ -399,6 +493,7 @@ export function WebsiteContentDashboard() {
           />
         </div>
 
+        {/* Keep the compact status filter native so it remains lightweight in the toolbar. */}
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -423,20 +518,41 @@ export function WebsiteContentDashboard() {
       </div>
 
       {/* Table / skeleton / empty */}
-      {entriesQuery.isLoading ? (
-        <TableSkeleton />
-      ) : filtered.length > 0 ? (
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          <DataTable
-            columns={columns}
-            data={filtered}
-            getRowId={(entry) => entry.id}
-            emptyMessage="No content found"
+      <ReusableDataTable
+        ariaLabel={`${collectionLabel} entries`}
+        data={filtered}
+        columns={columns}
+        getRowId={(entry) => entry.id}
+        resetKey={`${contentType ?? "all"}:${search}:${statusFilter}`}
+        isLoading={entriesQuery.isLoading}
+        emptyState={
+          <EmptyState
+            label={collectionLabel}
+            actionLabel={isSanHubHeroSlide ? "Add current slides" : undefined}
+            onCreate={isSanHubHeroSlide ? () => void handleCreateSanHubHeroStarters() : handleCreate}
           />
-        </div>
-      ) : (
-        <EmptyState label={collectionLabel} onCreate={handleCreate} />
-      )}
+        }
+        errorState={
+          entriesQuery.isError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-foreground"
+            >
+              <span>
+                Could not load {collectionLabel.toLowerCase()} entries.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void entriesQuery.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
     </section>
   );
 }

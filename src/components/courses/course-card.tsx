@@ -4,6 +4,7 @@ import Link from "next/link";
 import { BookOpen, Users, Clock3, GraduationCap, ArrowRight } from "lucide-react";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PublishedBadge } from "@/components/shared/status-badge";
 import { Separator } from "@/components/ui/separator";
 
 export type CourseCardData = {
@@ -28,22 +29,17 @@ export function CourseCard({ course }: CourseCardProps) {
 
   return (
     <Link href={`/dashboard/courses/${course.id}`} className="group block h-full">
-      <Card className="flex h-full flex-col justify-between overflow-hidden transition-all hover:bg-muted/20">
+      <Card className="flex h-full flex-col justify-between overflow-hidden transition-colors hover:bg-muted/20">
         <CardHeader className="space-y-2.5 pb-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge
-                variant={
-                  course.status === "PUBLISHED"
-                    ? "default"
-                    : course.status === "DRAFT"
-                    ? "secondary"
-                    : "outline"
-                }
-                className="text-[11px]"
-              >
-                {course.status}
-              </Badge>
+              {course.status === "PUBLISHED" ? (
+                <PublishedBadge />
+              ) : (
+                <Badge variant={course.status === "DRAFT" ? "secondary" : "outline"}>
+                  {course.status}
+                </Badge>
+              )}
               {course.level && (
                 <Badge variant="outline" className="text-[11px] font-normal">
                   {course.level}

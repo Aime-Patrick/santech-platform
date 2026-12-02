@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { hasPermission } from "@/lib/authorization/permissions";
+import { ensureLearnerProfileForRecordId } from "@/lib/services/learner-service";
 
 type AnalyticsUser = Parameters<typeof hasPermission>[0];
 
@@ -20,6 +21,7 @@ export async function getSidebarAnalyticsHighlights(
   const isLearnerOnly =
     activeRoleKeys.includes("learner") &&
     !activeRoleKeys.some((key) => ["administrator", "instructor"].includes(key));
+  const learnerId = isLearnerOnly ? await ensureLearnerProfileForRecordId(user.id) : user.id;
 
   const assignedCourseFilter = {
     OR: [
@@ -31,7 +33,7 @@ export async function getSidebarAnalyticsHighlights(
   const attendanceWhere = isAdministrator
     ? {}
     : isLearnerOnly
-      ? { learnerId: user.id }
+      ? { learnerId }
       : {
           cohort: {
             OR: [
@@ -43,7 +45,7 @@ export async function getSidebarAnalyticsHighlights(
   const gradeWhere = isAdministrator
     ? {}
     : isLearnerOnly
-      ? { learnerId: user.id }
+      ? { learnerId }
       : { lesson: { course: assignedCourseFilter } };
 
   const [attendanceCounts, gradeAverage] = await Promise.all([

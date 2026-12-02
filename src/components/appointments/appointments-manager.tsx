@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { slugify } from "@/lib/slugify";
 import {
   Dialog,
   DialogContent,
@@ -33,7 +34,6 @@ export function AppointmentsManager() {
   const create = useCreateAdminAppointment();
   const [open, setOpen] = React.useState(false);
   const [title, setTitle] = React.useState("");
-  const [slug, setSlug] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [duration, setDuration] = React.useState("30");
   const [timezone, setTimezone] = React.useState("Africa/Kigali");
@@ -53,12 +53,7 @@ export function AppointmentsManager() {
     );
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    const value =
-      slug ||
-      title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)/g, "");
+    const value = slugify(title);
     create.mutate(
       {
         title,
@@ -80,7 +75,6 @@ export function AppointmentsManager() {
         onSuccess: () => {
           setOpen(false);
           setTitle("");
-          setSlug("");
           setDescription("");
         },
       },
@@ -122,15 +116,8 @@ export function AppointmentsManager() {
                     />
                   </div>
                   <div>
-                    <Label>URL slug</Label>
-                    <Input
-                      value={slug}
-                      onChange={(e) => setSlug(e.target.value)}
-                      placeholder="consultation"
-                    />
-                  </div>
-                  <div>
                     <Label>Appointment duration</Label>
+                    {/* Native selects provide the platform picker for these short, fixed option lists. */}
                     <select
                       value={duration}
                       onChange={(e) => setDuration(e.target.value)}
@@ -152,6 +139,7 @@ export function AppointmentsManager() {
                   </div>
                   <div>
                     <Label>Timezone</Label>
+                    {/* Keep timezone selection native for consistent keyboard and mobile picker support. */}
                     <select
                       value={timezone}
                       onChange={(e) => setTimezone(e.target.value)}

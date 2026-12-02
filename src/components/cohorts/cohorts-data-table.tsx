@@ -16,7 +16,8 @@ export interface CohortTableRecord {
   status: string;
   startsAt: Date | string | null;
   endsAt: Date | string | null;
-  course: { title: string };
+  program: { title: string } | null;
+  course: { title: string } | null;
   _count: { members: number; attendance: number };
 }
 
@@ -26,11 +27,11 @@ export function CohortsDataTable({ cohorts }: { cohorts: CohortTableRecord[] }) 
     () => [
       {
         id: "name",
-        header: "Cohort and course",
+        header: "Cohort and program",
         accessorKey: "name",
         sortable: true,
         cell: (cohort) => (
-          <CohortCourseCell cohortName={cohort.name} courseTitle={cohort.course.title} />
+          <CohortCourseCell cohortName={cohort.name} programTitle={cohort.program?.title ?? cohort.course?.title ?? "Program not assigned"} />
         ),
       },
       {
@@ -82,13 +83,13 @@ export function CohortsDataTable({ cohorts }: { cohorts: CohortTableRecord[] }) 
       data={cohorts}
       columns={columns}
       title={<CohortTableHeading count={cohorts.length} />}
-      description="Courses, teaching windows, and cohort activity in one operational view."
+      description="Programs, teaching windows, and cohort activity in one operational view."
       getRowId={(cohort) => cohort.id}
       searchKey="name"
-      searchPlaceholder="Find a cohort or course"
+      searchPlaceholder="Find a cohort or program"
       searchFilter={(cohort, query) =>
         cohort.name.toLowerCase().includes(query) ||
-        cohort.course.title.toLowerCase().includes(query) ||
+        (cohort.program?.title ?? cohort.course?.title ?? "").toLowerCase().includes(query) ||
         cohort.status.toLowerCase().includes(query)
       }
       initialSortKey="name"

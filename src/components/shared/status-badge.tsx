@@ -20,6 +20,14 @@ interface StatusBadgeProps {
   className?: string;
 }
 
+export function PublishedBadge({ className }: Pick<StatusBadgeProps, "className">) {
+  return (
+    <Badge variant="outline" className={cn(variantStyles.success.badge, className)}>
+      Published
+    </Badge>
+  );
+}
+
 export function StatusBadge({
   label,
   variant = "neutral",
@@ -27,6 +35,7 @@ export function StatusBadge({
   icon: Icon,
   className,
 }: StatusBadgeProps) {
+  if (label.toUpperCase() === "PUBLISHED") return <PublishedBadge className={className} />;
   const style = variantStyles[variant];
 
   return (

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
 import { uploadBufferToCloudinary } from "@/lib/storage/cloudinary";
+import { ensureLearnerProfileForRecordId } from "@/lib/services/learner-service";
 
 function escapeXml(value: string) { return value.replace(/[<>&"']/g, (character) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[character] ?? character); }
 function certificateNumber() { return `SAN-${new Date().getFullYear()}-${randomBytes(4).toString("hex").toUpperCase()}`; }
@@ -32,6 +33,9 @@ export async function issueCertificateForEnrollment(enrollmentId: string, issued
   }
 }
 
-export function listCertificates(learnerId?: string) { return prisma.certificate.findMany({ where: learnerId ? { learnerId } : undefined, orderBy: { issuedAt: "desc" }, include: { learner: { select: { firstName: true, lastName: true, email: true } }, course: { select: { title: true } } } }); }
+export async function listCertificates(learnerId?: string) {
+  const resolvedLearnerId = learnerId ? await ensureLearnerProfileForRecordId(learnerId) : undefined;
+  return prisma.certificate.findMany({ where: resolvedLearnerId ? { learnerId: resolvedLearnerId } : undefined, orderBy: { issuedAt: "desc" }, include: { learner: { select: { firstName: true, lastName: true, email: true } }, course: { select: { title: true } } } });
+}
 export function listEligibleEnrollmentsForCertificate() { return prisma.enrollment.findMany({ where: { status: "COMPLETED", certificate: null }, orderBy: { completedAt: "desc" }, include: { learner: { select: { firstName: true, lastName: true, email: true } }, course: { select: { title: true } } } }); }
 export function getCertificateByVerificationId(verificationId: string) { return prisma.certificate.findUnique({ where: { verificationId }, include: { learner: { select: { firstName: true, lastName: true } }, course: { select: { title: true, slug: true } } } }); }

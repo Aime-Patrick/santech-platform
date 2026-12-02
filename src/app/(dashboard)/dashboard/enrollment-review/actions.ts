@@ -16,7 +16,7 @@ export async function updateEnrollmentStatus(enrollmentId: string, formData: For
   if (!existing) throw new Error("Enrollment not found.");
   const enrollment = await prisma.enrollment.update({ where: { id: enrollmentId }, data: { status: parsed.data }, select: { id: true, status: true } });
   await prisma.auditLog.create({ data: { actorId: actor.id, action: "enrollment.status.updated", entityType: "Enrollment", entityId: enrollment.id, metadata: { from: existing.status, to: enrollment.status } } });
-  await sendEnrollmentConfirmationEmail({ to: existing.learner.email, firstName: existing.learner.firstName, courseTitle: existing.course.title, enrollmentStatus: enrollment.status });
+  if (existing.learner.email) await sendEnrollmentConfirmationEmail({ to: existing.learner.email, firstName: existing.learner.firstName, courseTitle: existing.course.title, enrollmentStatus: enrollment.status });
   revalidatePath("/dashboard/enrollment-review");
   revalidatePath("/dashboard/enrollments");
 }

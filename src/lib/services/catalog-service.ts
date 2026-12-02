@@ -46,6 +46,8 @@ export async function listPublishedCatalogItems(query: CatalogQuery = {}) {
         sortOrder: true,
         imageAsset: { select: { url: true, publicId: true, alternativeText: true } },
         courseCategory: { select: { name: true, slug: true } },
+        skills: { orderBy: { sortOrder: "asc" }, select: { skill: { select: { name: true } } } },
+        tools: { orderBy: { sortOrder: "asc" }, select: { tool: { select: { name: true } } } },
         course: { select: { id: true, slug: true } },
         programCourses: { orderBy: { sortOrder: "asc" }, select: { sortOrder: true, course: { select: { id: true, slug: true, title: true, summary: true, level: true, durationWeeks: true, status: true, catalogItem: { select: { title: true, slug: true, imageAsset: { select: { url: true, alternativeText: true } } } } } } } },
         stats: true,
@@ -62,6 +64,8 @@ export async function listPublishedCatalogItems(query: CatalogQuery = {}) {
     data: items.map((item) => ({
       ...item,
       rating: item.rating?.toString() ?? null,
+      skills: item.skills.map(({ skill }) => skill.name),
+      tools: item.tools.map(({ tool }) => tool.name),
       relatedCourses: item.programCourses.map(({ sortOrder, course }) => ({ sortOrder, ...course })),
       presentation: parseCatalogPresentation({
         stats: item.stats,
@@ -99,6 +103,8 @@ export async function getPublishedCatalogItem(slug: string) {
       sortOrder: true,
       imageAsset: { select: { url: true, publicId: true, alternativeText: true } },
       courseCategory: { select: { name: true, slug: true } },
+      skills: { orderBy: { sortOrder: "asc" }, select: { skill: { select: { name: true } } } },
+      tools: { orderBy: { sortOrder: "asc" }, select: { tool: { select: { name: true } } } },
       course: { select: { id: true, slug: true } },
       programCourses: { orderBy: { sortOrder: "asc" }, select: { sortOrder: true, course: { select: { id: true, slug: true, title: true, summary: true, level: true, durationWeeks: true, status: true, catalogItem: { select: { title: true, slug: true, imageAsset: { select: { url: true, alternativeText: true } } } } } } } },
       stats: true,
@@ -109,10 +115,32 @@ export async function getPublishedCatalogItem(slug: string) {
     },
   });
   if (!item) return null;
+  const relatedCourseIds = item.programCourses.map(({ course }) => course.id);
+  const publishedCourseReviews = relatedCourseIds.length
+    ? await prisma.courseReview.groupBy({
+        by: ["courseId"],
+        where: { courseId: { in: relatedCourseIds }, status: "PUBLISHED" },
+        _avg: { rating: true },
+        _count: { _all: true },
+      })
+    : [];
+  const reviewsByCourseId = new Map(
+    publishedCourseReviews.map((review) => [review.courseId, review]),
+  );
   return {
     ...item,
     rating: item.rating?.toString() ?? null,
-      relatedCourses: item.programCourses.map(({ sortOrder, course }) => ({ sortOrder, ...course })),
+    skills: item.skills.map(({ skill }) => skill.name),
+    tools: item.tools.map(({ tool }) => tool.name),
+      relatedCourses: item.programCourses.map(({ sortOrder, course }) => {
+        const reviews = reviewsByCourseId.get(course.id);
+        return {
+          sortOrder,
+          ...course,
+          rating: reviews?._avg.rating?.toFixed(1) ?? null,
+          reviewCount: reviews?._count._all ?? 0,
+        };
+      }),
     presentation: parseCatalogPresentation({
       stats: item.stats,
       learningOutcomes: item.learningOutcomes,

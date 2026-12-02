@@ -1,23 +1,23 @@
 import { CourseMutationForm } from "@/components/courses/course-mutation-form";
+import { CourseEnrollmentAction } from "@/components/courses/course-enrollment-action";
+import { Select } from "@base-ui/react/select";
 import Link from "next/link";
 import { LessonCompleteButton } from "@/components/courses/lesson-complete-button";
 import { notFound } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
-  Calendar,
   CheckCircle2,
+  ChevronDown,
   Clock3,
   GraduationCap,
-  Plus,
   Users,
 } from "lucide-react";
 import { hasPermission, requirePermission } from "@/lib/authorization/permissions";
 import { getCourseById, getLearnerEnrollment } from "@/lib/services/course-service";
 import {
   getCompletedLessonIds,
-  getCourseCohorts,
-  getCourseEnrollments,
+  getCourseEnrolledTrainees,
 } from "@/lib/services/learning-service";
 import { listInstructors } from "@/lib/services/instructor-service";
 import { Button } from "@/components/ui/button";
@@ -29,11 +29,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import { CourseFeedback } from "@/components/courses/course-feedback";
+import { CourseManagementTabs } from "@/components/courses/course-management-tabs";
 
 export default async function CourseDetailPage({
   params,
@@ -42,21 +41,24 @@ export default async function CourseDetailPage({
 }) {
   const { courseId } = await params;
   const actor = await requirePermission("courses.view");
-  const course = await getCourseById(courseId);
-  if (!course) notFound();
-
   const canManage = hasPermission(actor, "courses.update");
   const canManageLessons = hasPermission(actor, "lessons.manage");
   const canManageCohorts = hasPermission(actor, "cohorts.manage");
-  const canApply = hasPermission(actor, "enrollments.apply");
+  const canViewTrainees =
+    hasPermission(actor, "learners.view") ||
+    hasPermission(actor, "enrollments.review") ||
+    canManageCohorts;
+  const isLearner = actor.roles.some((entry) => entry.role.isActive && entry.role.key === "learner");
+  const canApply = isLearner && hasPermission(actor, "enrollments.apply") && !canManage;
+  const course = await getCourseById(courseId, canManageLessons);
+  if (!course) notFound();
 
   const enrollment = canApply ? await getLearnerEnrollment(course.id, actor.id) : null;
   const canLearn = enrollment && ["APPROVED", "ACTIVE", "COMPLETED"].includes(enrollment.status);
 
-  const [completedLessonRecords, cohorts, courseEnrollments, instructors] = await Promise.all([
+  const [completedLessonRecords, enrolledTrainees, instructors] = await Promise.all([
     canLearn ? getCompletedLessonIds(course.id, actor.id) : Promise.resolve([]),
-    canManageCohorts ? getCourseCohorts(course.id) : Promise.resolve([]),
-    canManageCohorts ? getCourseEnrollments(course.id) : Promise.resolve([]),
+    canViewTrainees ? getCourseEnrolledTrainees(course.id) : Promise.resolve([]),
     canManage ? listInstructors() : Promise.resolve([]),
   ]);
 
@@ -66,6 +68,8 @@ export default async function CourseDetailPage({
   const completedCount = completedLessonIds.size;
   const totalLessons = course.lessons.length;
   const progressPercent = totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
+  const showSidebar = canApply || (canManage && instructors.length > 0);
+  const showManagementTabs = !isLearner || canManage || canManageLessons || canManageCohorts || canViewTrainees;
 
   return (
     <div className="space-y-6">
@@ -84,6 +88,9 @@ export default async function CourseDetailPage({
       <Card>
         <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              {canManage || canManageLessons || canManageCohorts ? "Course management" : "Learning pathway"}
+            </p>
             <div className="flex flex-wrap items-center gap-2">
               <Badge
                 variant={
@@ -102,9 +109,9 @@ export default async function CourseDetailPage({
                 </Badge>
               )}
             </div>
-            <CardTitle className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
               {course.title}
-            </CardTitle>
+            </h1>
             <CardDescription className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
               {course.description || course.summary || "This learning pathway is being prepared."}
             </CardDescription>
@@ -151,7 +158,7 @@ export default async function CourseDetailPage({
           <div className="inline-flex items-center gap-2">
             <BookOpen className="size-4 text-muted-foreground" />
             <span>
-              <strong className="font-semibold text-foreground">{course._count.lessons}</strong> lessons
+            <strong className="font-semibold text-foreground">{course.lessons.length}</strong> lessons
             </span>
           </div>
           <div className="inline-flex items-center gap-2">
@@ -185,10 +192,35 @@ export default async function CourseDetailPage({
       </Card>
 
       {/* Two column layout */}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
+      <div className="grid gap-6">
         {/* Left Column: Lessons and Cohorts */}
         <div className="space-y-6">
-          {/* Lessons sequence */}
+          {showManagementTabs ? (
+            <CourseManagementTabs
+              lessons={course.lessons.map((lesson: (typeof course.lessons)[number]) => ({
+                id: lesson.id,
+                title: lesson.title,
+                description: lesson.description,
+                status: lesson.status,
+              }))}
+              trainees={enrolledTrainees.map((enrollment: (typeof enrolledTrainees)[number]) => ({
+                id: enrollment.id,
+                name: `${enrollment.learner.firstName} ${enrollment.learner.lastName}`.trim(),
+                email: enrollment.learner.email,
+                cohortName: enrollment.cohort?.name ?? null,
+                status: enrollment.status,
+                appliedAt: enrollment.appliedAt.toLocaleDateString("en", {
+                  timeZone: "Africa/Kigali",
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                }),
+              }))}
+              courseId={course.id}
+              canViewTrainees={canViewTrainees}
+              canManageLessons={canManageLessons}
+            />
+          ) : (
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
               <div>
@@ -244,148 +276,13 @@ export default async function CourseDetailPage({
               )}
             </CardContent>
           </Card>
-
-          {/* Cohorts & Operations */}
-          {canManageCohorts && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg font-semibold">Cohorts & Delivery</CardTitle>
-                <CardDescription>
-                  Manage scheduled groups, track learner allocations, and assign instructors
-                </CardDescription>
-              </CardHeader>
-
-              <Separator />
-
-              <CardContent className="space-y-6 pt-4">
-                {/* Create cohort form */}
-                <CourseMutationForm kind="cohort" courseId={course.id} className="grid gap-3 sm:grid-cols-[1.5fr_1fr_1fr_auto] sm:items-end rounded-lg border border-border bg-muted/20 p-4"
-                >
-                  <div className="space-y-1.5">
-                    <Label htmlFor="cohort-name">Cohort Name</Label>
-                    <Input id="cohort-name" name="name" placeholder="Cohort 2027 / Q1" required />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="cohort-start">Starts</Label>
-                    <Input id="cohort-start" name="startsAt" type="date" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="cohort-end">Ends</Label>
-                    <Input id="cohort-end" name="endsAt" type="date" />
-                  </div>
-                  <Button type="submit" size="sm" className="h-9">
-                    Create
-                  </Button>
-                </CourseMutationForm>
-
-                {/* Assign instructor */}
-                {canManage && instructors.length > 0 && (
-                  <CourseMutationForm kind="instructor" courseId={course.id} className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-muted/20 p-4"
-                  >
-                    <div className="min-w-64 flex-1 space-y-1.5">
-                      <Label htmlFor="course-instructor">Assign Instructor</Label>
-                      <select
-                        id="course-instructor"
-                        name="instructorId"
-                        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                        defaultValue=""
-                      >
-                        <option value="" disabled>
-                          Select an instructor
-                        </option>
-                        {instructors.map((instructor: (typeof instructors)[number]) => (
-                          <option key={instructor.id} value={instructor.id}>
-                            {instructor.firstName} {instructor.lastName} {String.fromCharCode(183)} {instructor.email}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <Button type="submit" size="sm" variant="outline" className="h-9">
-                      Assign instructor
-                    </Button>
-                  </CourseMutationForm>
-                )}
-
-                {/* Cohorts grid */}
-                <div className="grid gap-4 md:grid-cols-2">
-                  {cohorts.length === 0 ? (
-                    <div className="col-span-full py-6 text-center text-sm text-muted-foreground">
-                      No cohorts scheduled for this course yet.
-                    </div>
-                  ) : (
-                    cohorts.map((cohort: (typeof cohorts)[number]) => {
-                      const assignedIds = new Set(cohort.members.map((member: (typeof cohort.members)[number]) => member.learner.id));
-                      const availableLearners = courseEnrollments.filter(
-                        (record: (typeof courseEnrollments)[number]) => !assignedIds.has(record.learner.id)
-                      );
-
-                      return (
-                        <div
-                          key={cohort.id}
-                          className="flex flex-col justify-between rounded-lg border border-border bg-card p-4 space-y-4"
-                        >
-                          <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <h4 className="font-semibold text-foreground">{cohort.name}</h4>
-                                <p className="mt-0.5 text-xs text-muted-foreground">
-                                  {cohort.members.length} member{cohort.members.length === 1 ? "" : "s"}
-                                  {cohort.startsAt ? `${String.fromCharCode(183)} Starts ${cohort.startsAt.toLocaleDateString()}` : ""}
-                                </p>
-                              </div>
-                              <Badge variant="outline" className="text-xs">
-                                {cohort.status}
-                              </Badge>
-                            </div>
-
-                            <div className="mt-3 space-y-1">
-                              {cohort.members.length === 0 ? (
-                                <p className="text-xs italic text-muted-foreground">No learners assigned yet</p>
-                              ) : (
-                                cohort.members.map((member: (typeof cohort.members)[number]) => (
-                                  <p key={member.learner.id} className="text-xs text-muted-foreground">
-                                    {String.fromCharCode(8226)} {member.learner.firstName} {member.learner.lastName}
-                                  </p>
-                                ))
-                              )}
-                            </div>
-                          </div>
-
-                          {availableLearners.length > 0 && (
-                            <CourseMutationForm kind="learner" courseId={course.id} cohortId={cohort.id} className="flex gap-2 pt-2 border-t border-border">
-                              <select
-                                name="learnerId"
-                                className="min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-1 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                                defaultValue=""
-                              >
-                                <option value="" disabled>
-                                  Assign learner
-                                </option>
-                                {availableLearners.map((record: (typeof courseEnrollments)[number]) => (
-                                  <option key={record.learner.id} value={record.learner.id}>
-                                    {record.learner.firstName} {record.learner.lastName}
-                                  </option>
-                                ))}
-                              </select>
-                              <Button type="submit" size="sm" variant="outline" className="h-8 text-xs">
-                                Assign
-                              </Button>
-                            </CourseMutationForm>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </CardContent>
-            </Card>
           )}
+
         </div>
 
-        {/* Right Column: Pathway & Management sidebar */}
-        <div className="space-y-6">
-          {/* Pathway status card */}
-          <Card>
+        {/* Learner and management panels render only when the viewer can use them. */}
+        {showSidebar ? <div className="flex min-w-0 flex-col gap-6">
+          {canApply ? <Card>
             <CardHeader>
               <CardTitle className="text-lg font-semibold">Your Pathway</CardTitle>
               <CardDescription>Enrollment and progress overview</CardDescription>
@@ -420,7 +317,7 @@ export default async function CourseDetailPage({
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
                         <div
-                          className="h-full bg-primary transition-all rounded-full"
+                          className="h-full rounded-full bg-primary"
                           style={{ width: `${progressPercent}%` }}
                         />
                       </div>
@@ -432,65 +329,63 @@ export default async function CourseDetailPage({
                   </p>
                 </div>
               ) : canApply ? (
-                <CourseMutationForm kind="enroll" courseId={course.id} className="space-y-4">
+                <div className="grid gap-4">
                   <div>
                     <h4 className="text-sm font-semibold text-foreground">Ready to begin?</h4>
                     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                      Apply for this course track to join the next cohort and get instructor guidance.
+                      Request a place in this course. Admissions will review your request.
                     </p>
                   </div>
-                  <Button type="submit" className="w-full">
-                    Apply for enrollment
-                  </Button>
-                </CourseMutationForm>
+                  <CourseEnrollmentAction courseId={course.id} />
+                </div>
               ) : (
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Your account has preview access to this curriculum.
                 </p>
               )}
             </CardContent>
-          </Card>
+          </Card> : null}
 
-          {/* Add lesson form for course managers */}
-          {canManageLessons && (
+          {canManage && instructors.length > 0 ? (
             <Card>
-              <CardHeader className="flex flex-row items-center gap-2 space-y-0">
-                <Plus className="size-4 text-primary" />
-                <CardTitle className="text-base font-semibold">Add Lesson</CardTitle>
+              <CardHeader>
+                <CardTitle>Course setup</CardTitle>
+                <CardDescription>Assign the instructor for this course.</CardDescription>
               </CardHeader>
-
-              <Separator />
-
-              <CardContent className="pt-4">
-                <CourseMutationForm kind="lesson" courseId={course.id} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="lesson-title">Lesson Title</Label>
-                    <Input
-                      id="lesson-title"
-                      name="title"
-                      placeholder="e.g. Introduction to System Architecture"
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="lesson-description">Description</Label>
-                    <Textarea
-                      id="lesson-description"
-                      name="description"
-                      placeholder="What key concepts will learners discover?"
-                      rows={3}
-                    />
-                  </div>
-                  <Button type="submit" className="w-full">
-                    Add lesson
-                  </Button>
+              <CardContent>
+                <CourseMutationForm kind="instructor" courseId={course.id} className="flex flex-col gap-3">
+                  <Label htmlFor="course-instructor">Instructor</Label>
+                  <Select.Root name="instructorId" defaultValue="">
+                    <Select.Trigger
+                      id="course-instructor"
+                      render={<Button type="button" variant="outline" className="w-full justify-between font-normal" />}
+                    >
+                      <Select.Value placeholder="Select an instructor" />
+                      <Select.Icon><ChevronDown aria-hidden="true" /></Select.Icon>
+                    </Select.Trigger>
+                    <Select.Portal>
+                      <Select.Positioner className="z-50 outline-none">
+                        <Select.Popup className="min-w-[var(--anchor-width)] border border-border bg-popover text-popover-foreground shadow-md">
+                          <Select.List className="max-h-60 overflow-y-auto p-1">
+                            {instructors.map((instructor: (typeof instructors)[number]) => (
+                              <Select.Item key={instructor.id} value={instructor.id} className="cursor-default px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-accent">
+                                <Select.ItemText>{instructor.firstName} {instructor.lastName} ({instructor.email})</Select.ItemText>
+                              </Select.Item>
+                            ))}
+                          </Select.List>
+                        </Select.Popup>
+                      </Select.Positioner>
+                    </Select.Portal>
+                  </Select.Root>
+                  <Button type="submit" variant="outline">Assign instructor</Button>
                 </CourseMutationForm>
               </CardContent>
             </Card>
-          )}
-        </div>
+          ) : null}
+
+        </div> : null}
       </div>
-      <CourseFeedback courseId={course.id} canReview={enrollment?.status === "COMPLETED"} />
+      <CourseFeedback courseId={course.id} canApply={canApply} canReview={enrollment?.status === "COMPLETED"} />
     </div>
   );
 }

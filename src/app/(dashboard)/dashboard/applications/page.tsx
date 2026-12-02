@@ -1,20 +1,13 @@
 import { redirect } from "next/navigation";
-import { FileText, Paperclip } from "lucide-react";
+import { FileText } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/authorization/permissions";
 import { listLearnerApplications, listPublishedCoursesForApplication } from "@/lib/services/application-service";
 import { EmptyState } from "@/components/dashboard/empty-state";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { ApplicationSubmitForm } from "@/components/applications/application-submit-form";
+import { ApplicationFileViewer } from "@/components/applications/application-file-viewer";
 import { PageHeader } from "@/components/shared/page-header";
-
-function formatBytes(bytes: number) {
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
 
 function formatStatus(status: string) {
   return status.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -92,9 +85,7 @@ export default async function ApplicationsPage() {
                 {application.files.length > 0 ? (
                   <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
                     {application.files.map((file: ApplicationFile) => (
-                      <a key={file.id} href={file.secureUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
-                        <Paperclip className="size-3.5" />{file.name} · {formatBytes(file.bytes)}
-                      </a>
+                      <ApplicationFileViewer key={file.id} file={file} />
                     ))}
                   </div>
                 ) : null}

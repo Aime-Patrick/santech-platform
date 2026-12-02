@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createAssetFolder, createWebsiteEntry, deleteAsset, deleteWebsiteEntry, getWebsiteEntry, listAssetFolders, listAssets, listWebsiteEntries, moveAssets, replaceAsset, updateAsset, updateWebsiteEntry, uploadAsset } from "../api/website-content-api";
 import { websiteContentKeys } from "../queryKeys";
-import type { AssetMoveInput, AssetUpdateInput, WebsiteEntryInput, WebsiteEntryUpdateInput } from "../types";
+import type { AssetMoveInput, AssetUpdateInput, WebsiteEntry, WebsiteEntryInput, WebsiteEntryUpdateInput } from "../types";
 
 export function useWebsiteEntries(contentType?: string | null) {
   return useQuery({ queryKey: websiteContentKeys.list(contentType), queryFn: () => listWebsiteEntries(contentType), staleTime: 1000 * 60 * 5 });
@@ -15,7 +15,18 @@ export function useCreateWebsiteEntry() {
 }
 export function useUpdateWebsiteEntry() {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn: (input: WebsiteEntryUpdateInput) => updateWebsiteEntry(input), onSuccess: (_, variables) => { queryClient.invalidateQueries({ queryKey: websiteContentKeys.lists() }); queryClient.invalidateQueries({ queryKey: websiteContentKeys.detail(variables.id) }); } });
+  return useMutation({
+    mutationFn: (input: WebsiteEntryUpdateInput) => updateWebsiteEntry(input),
+    onSuccess: async ({ data }) => {
+      queryClient.setQueriesData<{ data: WebsiteEntry[] }>({ queryKey: websiteContentKeys.lists() }, (current) =>
+        current ? { ...current, data: current.data.map((entry) => entry.id === data.id ? data : entry) } : current,
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: websiteContentKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: websiteContentKeys.detail(data.id) }),
+      ]);
+    },
+  });
 }
 export function useDeleteWebsiteEntry() {
   const queryClient = useQueryClient();
@@ -36,7 +47,7 @@ export function useCreateAssetFolder() {
 }
 export function useUploadAsset() {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn: ({ file, folder }: { file: File; folder?: string }) => uploadAsset(file, folder), onSuccess: () => { queryClient.invalidateQueries({ queryKey: [...websiteContentKeys.all, "assets"] }); queryClient.invalidateQueries({ queryKey: [...websiteContentKeys.all, "folders"] }); } });
+  return useMutation({ mutationFn: ({ file, folder, onProgress }: { file: File; folder?: string; onProgress?: Parameters<typeof uploadAsset>[2] }) => uploadAsset(file, folder, onProgress), onSuccess: () => { queryClient.invalidateQueries({ queryKey: [...websiteContentKeys.all, "assets"] }); queryClient.invalidateQueries({ queryKey: [...websiteContentKeys.all, "folders"] }); } });
 }
 export function useReplaceAsset() {
   const queryClient = useQueryClient();

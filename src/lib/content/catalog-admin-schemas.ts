@@ -32,6 +32,8 @@ export const catalogWriteSchema = z.object({
   details: z.array(z.object({ title: z.string(), detail: z.string(), icon: z.enum(["certificate", "language", "schedule", "access"]) })).optional(),
   courseSeries: z.array(z.object({ title: z.string(), description: z.string(), duration: z.string() })).optional(),
   courseTestimonials: z.array(z.object({ initials: z.string(), name: z.string(), quote: z.string() })).optional(),
+  feeAmount: z.number().int().nonnegative().nullable().optional(),
+  feeCurrency: z.string().trim().length(3).optional(),
 });
 
 export const catalogUpdateSchema = catalogWriteSchema.partial();

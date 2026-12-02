@@ -4,13 +4,13 @@ import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Award,
   BookOpen,
   Calendar,
   ChevronDown,
   ClipboardList,
+  CreditCard,
   Database,
   FileText,
   Folder,
@@ -85,6 +85,7 @@ const websiteContentTypes = [
   "partner-brand",
   "product-milestone",
   "recognition",
+  "san-hub-hero-slide",
   "san-hub-book",
   "san-hub-book-category",
   "site-setting",
@@ -95,6 +96,53 @@ const websiteContentTypes = [
   "testimonial",
   "trainee-award",
 ] as const;
+
+type WebsiteContentType = (typeof websiteContentTypes)[number];
+
+const websiteContentGroups: Array<{
+  label: string;
+  types: readonly WebsiteContentType[];
+}> = [
+  {
+    label: "Home",
+    types: ["home-story-slide", "site-stat", "testimonial"],
+  },
+  {
+    label: "About SAN TECH",
+    types: [
+      "certificate",
+      "company-value",
+      "journey-stage",
+      "recognition",
+      "team-member",
+      "trainee-award",
+    ],
+  },
+  {
+    label: "Innovation & Impact",
+    types: [
+      "driving-change-story",
+      "driving-change-topic",
+      "focus-area",
+      "innovation-product",
+      "innovation-service",
+      "innovation-solution",
+      "product-milestone",
+      "tech-pulse-article",
+      "technology-category",
+    ],
+  },
+  { label: "E-Visitors", types: ["e-visitors-feature"] },
+  {
+    label: "SAN Hub",
+    types: ["san-hub-hero-slide", "san-hub-book", "san-hub-book-category"],
+  },
+  {
+    label: "Opportunities & Partners",
+    types: ["opportunity", "partner-brand"],
+  },
+  { label: "Site-wide", types: ["faq-item", "site-setting"] },
+];
 
 const contentTypeLabel = (value: string) =>
   value
@@ -111,14 +159,16 @@ export function getSectionFromPath(pathname: string): SidebarSection {
     pathname.startsWith("/dashboard/cohorts") ||
     pathname.startsWith("/dashboard/enrollments") ||
     pathname.startsWith("/dashboard/certificates") ||
-    pathname.startsWith("/dashboard/catalog")
+    pathname.startsWith("/dashboard/catalog") ||
+    pathname.startsWith("/dashboard/learners")
   ) {
     return "learning";
   }
   if (
     pathname.startsWith("/dashboard/users") ||
     pathname.startsWith("/dashboard/applications") ||
-    pathname.startsWith("/dashboard/application-review")
+    pathname.startsWith("/dashboard/application-review") ||
+    pathname.startsWith("/dashboard/application-settings")
   ) {
     return "users";
   }
@@ -173,12 +223,10 @@ export function AppSidebar({
     "courses.view",
     "enrollments.apply",
     "cohorts.manage",
+    "learners.view",
+    "learners.manage",
   ]);
-  const canContent = canAny([
-    "courses.view",
-    "courses.create",
-    "courses.update",
-  ]);
+  const canContent = canAny(["courses.create", "courses.update"]);
   const canMedia = canContent;
   const canAppointments = canAny(["appointments.view", "appointments.manage"]);
   const canUsers = canAny([
@@ -242,10 +290,21 @@ export function AppSidebar({
       ),
     [contentSearch],
   );
+  const filteredContentGroups = React.useMemo(
+    () =>
+      websiteContentGroups
+        .map((group) => ({
+          ...group,
+          types: group.types.filter((type) =>
+            filteredContentTypes.includes(type),
+          ),
+        }))
+        .filter((group) => group.types.length > 0),
+    [filteredContentTypes],
+  );
 
   // Collapsible states
   const [tracksOpen, setTracksOpen] = React.useState(true);
-  const [rolesOpen, setRolesOpen] = React.useState(true);
   const [auditOpen, setAuditOpen] = React.useState(true);
   const [learningContentOpen, setLearningContentOpen] = React.useState(true);
   const mediaAssetsQuery = useAssets(undefined, activeSection === "media");
@@ -299,10 +358,8 @@ export function AppSidebar({
   };
 
   return (
-    <motion.aside
-      animate={{ width: panelOpen ? 320 : 68 }}
-      transition={{ duration: 0.22, ease: "easeInOut" }}
-      className="platform-sidebar relative flex shrink-0 select-none"
+    <aside
+      className={`platform-sidebar relative flex shrink-0 select-none ${panelOpen && activeSection !== null ? "w-[320px]" : "w-[68px]"}`}
     >
       {/* ------------------------------------------------------------- */}
       {/* PANEL 1: PRIMARY ICON RAIL (68px)                             */}
@@ -420,7 +477,10 @@ export function AppSidebar({
                     <button
                       type="button"
                       onClick={() =>
-                        handleRailClick("learning", "/dashboard/courses")
+                        handleRailClick(
+                          "learning",
+                          can("courses.view") ? "/dashboard/courses" : "/dashboard/learners",
+                        )
                       }
                       aria-label="Learning Hub"
                       data-active={
@@ -613,15 +673,10 @@ export function AppSidebar({
       {/* ------------------------------------------------------------- */}
       {/* PANEL 2: DEDICATED CONTENT PER ICON (None share same content) */}
       {/* ------------------------------------------------------------- */}
-      <AnimatePresence>
-        {panelOpen && activeSection !== null && (
-          <motion.div
+      {panelOpen && activeSection !== null ? (
+          <div
             key={activeSection}
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 252, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: "easeInOut" }}
-            className="sticky top-0 z-20 flex h-svh shrink-0 flex-col justify-between overflow-hidden border-r border-white/10 bg-[#0a1f44] shadow-none"
+            className="sticky top-0 z-20 flex h-svh w-[252px] shrink-0 flex-col justify-between overflow-hidden border-r border-white/10 bg-[#0a1f44] shadow-none"
           >
             <div className="flex h-full w-[252px] flex-col justify-between">
               {/* SECTION 0: REPORTS PANEL (Exact Match to Reference Screenshot) */}
@@ -663,6 +718,7 @@ export function AppSidebar({
                         data-active={
                           pathname === "/dashboard/users" ? "" : undefined
                         }
+                        aria-current={pathname === "/dashboard/users" ? "page" : undefined}
                         className="flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/70 hover:text-slate-900 data-active:bg-[#f0f2f5] data-active:font-semibold data-active:text-slate-900"
                       >
                         <Users
@@ -790,6 +846,17 @@ export function AppSidebar({
                           <span>Courses</span>
                         </Link>
                       )}
+                      {canAny(["learners.view", "learners.manage"]) && (
+                        <Link
+                          href="/dashboard/learners"
+                          data-active={pathname.startsWith("/dashboard/learners") ? "" : undefined}
+                          aria-current={pathname.startsWith("/dashboard/learners") ? "page" : undefined}
+                          className="flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/70 hover:text-slate-900 data-active:bg-[#f0f2f5] data-active:font-semibold data-active:text-slate-900"
+                        >
+                          <GraduationCap className="size-4 text-slate-500" strokeWidth={1.8} aria-hidden="true" />
+                          <span>Learners &amp; trainees</span>
+                        </Link>
+                      )}
                       {can("courses.update") && (
                         <Link
                           href="/dashboard/catalog/organization"
@@ -807,7 +874,7 @@ export function AppSidebar({
                           <span>Catalog organization</span>
                         </Link>
                       )}
-                      {(can("cohorts.manage") || can("courses.view")) && (
+                      {(can("cohorts.manage") || can("attendance.mark")) && (
                         <Link
                           href="/dashboard/cohorts"
                           data-active={
@@ -824,7 +891,7 @@ export function AppSidebar({
                           <span>Cohorts & Batches</span>
                         </Link>
                       )}
-                      {can("enrollments.apply") && (
+                      {isLearner && !isAdministrator && can("enrollments.apply") && (
                         <Link
                           href="/dashboard/enrollments"
                           data-active={
@@ -962,24 +1029,45 @@ export function AppSidebar({
                     </div>
                     <nav
                       aria-label="Website content collections"
-                      className="space-y-0.5"
+                      className="space-y-4"
                     >
-                      {filteredContentTypes.map((type) => (
-                        <Link
-                          key={type}
-                          href={`/dashboard/website-content?type=${type}`}
-                          data-active={
-                            new URLSearchParams(searchParams.toString()).get(
-                              "type",
-                            ) === type
-                              ? ""
-                              : undefined
-                          }
-                          className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/70 hover:text-slate-900 data-active:bg-[#eef0ff] data-active:font-semibold data-active:text-[#4038c9]"
-                        >
-                          <span>{contentTypeLabel(type)}</span>
-                        </Link>
-                      ))}
+                      {filteredContentGroups.length > 0 ? (
+                        filteredContentGroups.map((group) => (
+                          <section key={group.label}>
+                            <h3 className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                              {group.label}
+                            </h3>
+                            <div className="space-y-0.5">
+                              {group.types.map((type) => {
+                                const active =
+                                  searchParams.get("type") === type;
+                                return (
+                                  <Link
+                                    key={type}
+                                    href={`/dashboard/website-content?type=${type}`}
+                                    aria-current={active ? "page" : undefined}
+                                    data-active={active ? "" : undefined}
+                                    className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/70 hover:text-slate-900 data-active:bg-[#eef0ff] data-active:font-semibold data-active:text-[#4038c9]"
+                                  >
+                                    <span>{contentTypeLabel(type)}</span>
+                                  </Link>
+                                );
+                              })}
+                            </div>
+                          </section>
+                        ))
+                      ) : (
+                        <div className="px-3 py-2 text-xs text-slate-500">
+                          <p>No collections match “{contentSearch}”.</p>
+                          <button
+                            type="button"
+                            onClick={() => setContentSearch("")}
+                            className="mt-1 font-semibold text-[#5b51ef] hover:underline"
+                          >
+                            Clear search
+                          </button>
+                        </div>
+                      )}
                     </nav>
                   </div>
                 </>
@@ -1103,6 +1191,12 @@ export function AppSidebar({
                               ? ""
                               : undefined
                           }
+                          aria-current={
+                            pathname.startsWith("/dashboard/applications") ||
+                            pathname.startsWith("/dashboard/application-review")
+                              ? "page"
+                              : undefined
+                          }
                           className="flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/70 hover:text-slate-900 data-active:bg-[#f0f2f5] data-active:font-semibold data-active:text-slate-900"
                         >
                           <UserPlus
@@ -1116,6 +1210,17 @@ export function AppSidebar({
                           </span>
                         </Link>
                       )}
+                      {can("applications.review") ? (
+                        <Link
+                          href="/dashboard/application-settings"
+                          data-active={pathname.startsWith("/dashboard/application-settings") ? "" : undefined}
+                          aria-current={pathname.startsWith("/dashboard/application-settings") ? "page" : undefined}
+                          className="flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/70 hover:text-slate-900 data-active:bg-[#f0f2f5] data-active:font-semibold data-active:text-slate-900"
+                        >
+                          <CreditCard className="size-4 text-slate-500" strokeWidth={1.8} aria-hidden="true" />
+                          <span>Application settings</span>
+                        </Link>
+                      ) : null}
                     </nav>
                   </div>
                 </>
@@ -1178,7 +1283,7 @@ export function AppSidebar({
                           <div className="space-y-2">
                             <div className="flex items-center justify-between gap-3 text-xs">
                               <span className="text-slate-300">Average Attendance</span>
-                              <span className="font-bold text-emerald-400">
+                              <span className="font-bold text-slate-100">
                                 {analyticsHighlights?.averageAttendance == null
                                   ? "No data"
                                   : `${analyticsHighlights.averageAttendance}%`}
@@ -1193,7 +1298,7 @@ export function AppSidebar({
                               className="h-1.5 w-full overflow-hidden rounded-full bg-white/10"
                             >
                               <div
-                                className="h-full rounded-full bg-emerald-500 transition-[width]"
+                                className="h-full rounded-full bg-primary"
                                 style={{ width: `${analyticsHighlights?.averageAttendance ?? 0}%` }}
                               />
                             </div>
@@ -1203,7 +1308,7 @@ export function AppSidebar({
                           <div className="space-y-2">
                             <div className="flex items-center justify-between gap-3 text-xs">
                               <span className="text-slate-300">Average lesson score</span>
-                              <span className="font-bold text-cyan-300">
+                              <span className="font-bold text-slate-100">
                                 {analyticsHighlights?.averageScore == null
                                   ? "No data"
                                   : `${analyticsHighlights.averageScore}%`}
@@ -1218,7 +1323,7 @@ export function AppSidebar({
                               className="h-1.5 w-full overflow-hidden rounded-full bg-white/10"
                             >
                               <div
-                                className="h-full rounded-full bg-[#5b51ef] transition-[width]"
+                                className="h-full rounded-full bg-primary"
                                 style={{ width: `${analyticsHighlights?.averageScore ?? 0}%` }}
                               />
                             </div>
@@ -1431,7 +1536,7 @@ export function AppSidebar({
                   <div className="p-3">
                     <div className="relative overflow-hidden rounde-md border border-gray-200/80 bg-white p-4 shadow-none">
                       <div className="flex size-8 items-center justify-center rounded-xl bg-slate-100 text-slate-800">
-                        <ShieldAlert className="size-4 text-amber-500" />
+                        <ShieldAlert className="size-4 text-muted-foreground" />
                       </div>
                       <h3 className="mt-2.5 text-[14px] font-bold tracking-tight text-slate-900">
                         Admin Workspace
@@ -1445,9 +1550,8 @@ export function AppSidebar({
                 </>
               )}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.aside>
+          </div>
+      ) : null}
+    </aside>
   );
 }

@@ -12,10 +12,11 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/authorization/permissions";
 import { getLearnerDashboard } from "@/lib/services/learning-service";
-import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { StatCard } from "@/components/shared/stat-card";
+import { getStatusVariant, StatusBadge } from "@/components/shared/status-badge";
 
 type LearnerEnrollment = Awaited<ReturnType<typeof getLearnerDashboard>>[number];
 
@@ -24,15 +25,14 @@ function formatDate(value: Date | null) {
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(value);
 }
 
-function statusTone(status: string) {
-  if (status === "APPROVED" || status === "ACTIVE") return "bg-emerald-50 text-emerald-700";
-  if (status === "PENDING") return "bg-amber-50 text-amber-700";
-  return "bg-slate-100 text-slate-600";
-}
-
 export default async function EnrollmentsPage() {
   const actor = await getCurrentUser();
   if (!actor) redirect("/login");
+
+  const isAdministrator = actor.roles.some(
+    ({ role }) => role.isActive && role.key === "administrator",
+  );
+  if (isAdministrator) redirect("/dashboard");
 
   if (!hasPermission(actor, "enrollments.apply")) {
     return (
@@ -55,25 +55,25 @@ export default async function EnrollmentsPage() {
   const attendance = enrollments.reduce((sum: number, item: LearnerEnrollment) => sum + item.attendanceCount, 0);
   const attendancePresent = enrollments.reduce((sum: number, item: LearnerEnrollment) => sum + item.presentAttendanceCount, 0);
   const stats = [
-    { label: "Enrolled courses", value: enrollments.length, icon: BookOpen, tone: "bg-indigo-50 text-indigo-600" },
-    { label: "In progress", value: activeCount, icon: Clock3, tone: "bg-sky-50 text-sky-600" },
-    { label: "Completed", value: completedCount, icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-600" },
-    { label: "Attendance", value: attendance ? `${attendancePresent}/${attendance}` : "—", icon: Users, tone: "bg-violet-50 text-violet-600" },
+    { label: "Enrolled courses", value: enrollments.length, icon: BookOpen },
+    { label: "In progress", value: activeCount, icon: Clock3 },
+    { label: "Completed", value: completedCount, icon: CheckCircle2 },
+    { label: "Attendance", value: attendance ? `${attendancePresent}/${attendance}` : "—", icon: Users },
   ];
 
   return (
     <section className="mx-auto max-w-6xl space-y-8">
       <PageHeader title="My enrollments" description="Your learning journey, course progress, and cohort activity in one place." />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map(({ label, value, icon: Icon, tone }: (typeof stats)[number]) => (
-          <Card key={label} className="border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between gap-3">
-              <span className={`grid size-9 place-items-center rounded-xl ${tone}`}><Icon className="size-4" /></span>
-              <span className="text-xl font-semibold tracking-tight text-slate-950">{value}</span>
-            </div>
-            <p className="mt-4 text-xs font-medium uppercase tracking-[0.12em] text-slate-500">{label}</p>
-          </Card>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
+        {stats.map((stat) => (
+          <StatCard
+            key={stat.label}
+            label={stat.label}
+            value={stat.value}
+            icon={stat.icon}
+            className="border-slate-200/80 bg-white shadow-none ring-0"
+          />
         ))}
       </div>
 
@@ -95,17 +95,17 @@ export default async function EnrollmentsPage() {
               const startDate = formatDate(item.cohort?.startsAt ?? null);
               const endDate = formatDate(item.cohort?.endsAt ?? null);
               return (
-                <Card key={item.id} className="border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md">
+                <Card key={item.id} className="border-slate-200 bg-white p-5 shadow-sm transition-colors hover:border-foreground/15">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
                       <p className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-slate-500"><GraduationCap className="size-4 text-[#123568]" />Learning pathway</p>
                       <h3 className="truncate text-lg font-semibold text-slate-950">{item.course.title}</h3>
                     </div>
-                    <Badge className={`border-0 ${statusTone(item.status)}`}>{item.status}</Badge>
+                    <StatusBadge label={item.status} variant={getStatusVariant(item.status)} />
                   </div>
                   <div className="mt-6">
                     <div className="mb-2 flex items-center justify-between text-sm"><span className="text-slate-600">Course progress</span><span className="font-semibold text-slate-950">{progress}%</span></div>
-                    <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#123568] transition-all" style={{ width: `${progress}%` }} /></div>
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#123568]" style={{ width: `${progress}%` }} /></div>
                     <p className="mt-2 text-xs text-slate-500">{item.completedLessonCount} of {item.lessonCount} lessons complete</p>
                   </div>
                   <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-100 pt-4 text-xs text-slate-500">

@@ -18,6 +18,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ en
   if (!existing) return NextResponse.json({ error: "Enrollment not found." }, { status: 404 });
   const enrollment = await prisma.enrollment.update({ where: { id: enrollmentId }, data: { status: parsed.data.status, ...(parsed.data.status === "COMPLETED" ? { completedAt: new Date() } : {}) }, select: { id: true, status: true, completedAt: true } });
   await prisma.auditLog.create({ data: { actorId: actor.id, action: "enrollment.status.updated", entityType: "Enrollment", entityId: enrollment.id, metadata: { from: existing.status, to: enrollment.status } } });
-  const emailSent = await sendEnrollmentConfirmationEmail({ to: existing.learner.email, firstName: existing.learner.firstName, courseTitle: existing.course.title, enrollmentStatus: enrollment.status });
+  const emailSent = existing.learner.email ? await sendEnrollmentConfirmationEmail({ to: existing.learner.email, firstName: existing.learner.firstName, courseTitle: existing.course.title, enrollmentStatus: enrollment.status }) : false;
   return NextResponse.json({ enrollment, emailSent });
 }

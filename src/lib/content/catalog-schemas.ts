@@ -27,11 +27,11 @@ export const courseTestimonialSchema = z.object({
 });
 
 export const catalogPresentationSchema = z.object({
-  stats: z.array(courseStatSchema).default([]),
-  learningOutcomes: z.array(courseListItemSchema).default([]),
-  details: z.array(courseDetailSchema).default([]),
-  courseSeries: z.array(courseSeriesItemSchema).default([]),
-  courseTestimonials: z.array(courseTestimonialSchema).default([]),
+  stats: z.array(courseStatSchema).nullish().transform((items) => items ?? []),
+  learningOutcomes: z.array(courseListItemSchema).nullish().transform((items) => items ?? []),
+  details: z.array(courseDetailSchema).nullish().transform((items) => items ?? []),
+  courseSeries: z.array(courseSeriesItemSchema).nullish().transform((items) => items ?? []),
+  courseTestimonials: z.array(courseTestimonialSchema).nullish().transform((items) => items ?? []),
 });
 
 export type CatalogPresentation = z.infer<typeof catalogPresentationSchema>;

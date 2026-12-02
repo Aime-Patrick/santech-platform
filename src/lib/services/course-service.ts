@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { ensureLearnerProfileForRecordId } from "@/lib/services/learner-service";
 
 export function listCourses(includeDraft = false) {
   return prisma.course.findMany({
@@ -13,20 +14,34 @@ export function listCourses(includeDraft = false) {
   });
 }
 
-export function getCourseById(id: string) {
+export function getCourseById(id: string, includeUnpublishedContent = false) {
+  const materialVisibility = includeUnpublishedContent ? {} : { where: { isPublished: true } };
   return prisma.course.findFirst({
     where: { id, catalogItem: { category: "Courses" } },
     include: {
-      lessons: { orderBy: { sortOrder: "asc" }, include: { materials: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] } } },
+      lessons: {
+        ...(includeUnpublishedContent ? {} : { where: { status: "PUBLISHED" as const } }),
+        orderBy: { sortOrder: "asc" },
+        include: {
+          materials: {
+            ...materialVisibility,
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          },
+        },
+      },
       cohorts: { orderBy: { startsAt: "asc" } },
       instructors: { include: { instructor: { select: { firstName: true, lastName: true } } } },
-      materials: { where: { isPublished: true, lessonId: null }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+      materials: {
+        where: { ...(includeUnpublishedContent ? {} : { isPublished: true }), lessonId: null },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      },
       _count: { select: { enrollments: true, lessons: true } },
     },
   });
 }
 
-export function getLearnerEnrollment(courseId: string, learnerId: string) {
+export async function getLearnerEnrollment(courseId: string, learnerId: string) {
+  learnerId = await ensureLearnerProfileForRecordId(learnerId);
   return prisma.enrollment.findFirst({
     where: {
       courseId,

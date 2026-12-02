@@ -25,7 +25,7 @@ export async function POST(request: Request) {
 
   const email = parsed.data.email.toLowerCase();
   const roleIds = [...new Set(parsed.data.roleIds)];
-  const roles = await prisma.role.findMany({ where: { id: { in: roleIds }, isActive: true }, select: { id: true, name: true } });
+  const roles = await prisma.role.findMany({ where: { id: { in: roleIds }, isActive: true }, select: { id: true, key: true, name: true } });
   if (roles.length !== roleIds.length) return NextResponse.json({ error: "One or more selected roles are unavailable." }, { status: 400 });
 
   const existingUser = await prisma.user.findUnique({ where: { email } });
@@ -39,6 +39,14 @@ export async function POST(request: Request) {
     const user = existingUser
       ? await transaction.user.update({ where: { id: existingUser.id }, data: { firstName: parsed.data.firstName, lastName: parsed.data.lastName, status: "INVITED", passwordHash: null } })
       : await transaction.user.create({ data: { email, firstName: parsed.data.firstName, lastName: parsed.data.lastName, status: "INVITED" } });
+
+    if (roles.some((role) => role.key === "learner")) {
+      await transaction.learnerProfile.upsert({
+        where: { userId: user.id },
+        update: { email, firstName: user.firstName, lastName: user.lastName, source: "ACCOUNT" },
+        create: { id: user.id, userId: user.id, email, firstName: user.firstName, lastName: user.lastName, source: "ACCOUNT" },
+      });
+    }
 
     await transaction.invitation.updateMany({ where: { userId: user.id, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
     const created = await transaction.invitation.create({

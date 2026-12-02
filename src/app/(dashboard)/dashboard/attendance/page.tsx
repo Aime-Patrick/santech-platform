@@ -8,7 +8,7 @@ type AttendanceRecord = {
   id: string;
   status: string;
   sessionDate: Date;
-  cohort: { name: string; course: { title: string } };
+  cohort: { name: string; program: { title: string } | null; course: { title: string } | null };
   lesson: { title: string } | null;
 };
 export default async function AttendancePage() {
@@ -44,7 +44,7 @@ export default async function AttendancePage() {
                   className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div>
-                    <p className="font-bold text-[#0a1f44]">{record.cohort.course.title}</p>
+                    <p className="font-bold text-[#0a1f44]">{record.cohort.program?.title ?? record.cohort.course?.title ?? "Program cohort"}</p>
                     <p className="mt-1 text-xs text-slate-500">
                       {record.cohort.name}
                       {record.lesson ? ` · ${record.lesson.title}` : ""}

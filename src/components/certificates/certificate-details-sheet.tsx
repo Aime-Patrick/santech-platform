@@ -36,7 +36,7 @@ export type CertificateRecord = {
   issuedAt: Date | string;
   revokedAt: Date | string | null;
   secureUrl: string | null;
-  learner: { firstName: string; lastName: string; email: string };
+  learner: { firstName: string; lastName: string; email: string | null };
   course: { title: string };
 };
 
@@ -160,7 +160,7 @@ export function CertificateDetailsSheet({
               </div>
               <div className="flex justify-between p-3">
                 <span className="text-muted-foreground">Email</span>
-                <span className="font-medium text-foreground">{certificate.learner.email}</span>
+                <span className="font-medium text-foreground">{certificate.learner.email ?? "No email linked"}</span>
               </div>
               <div className="flex justify-between p-3">
                 <span className="text-muted-foreground">Course Track</span>

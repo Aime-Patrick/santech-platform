@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { ensureLearnerProfileForRecordId } from "@/lib/services/learner-service";
 import { hasPermission } from "@/lib/authorization/permissions";
 
 type AnalyticsUser = Parameters<typeof hasPermission>[0];
@@ -146,10 +147,11 @@ export async function getCourseCompletionReport(user: AnalyticsUser) {
 }
 
 export async function getCourseAssessmentReport(user: AnalyticsUser) {
+  const learnerId = isLearnerOnly(user) ? await ensureLearnerProfileForRecordId(user.id) : user.id;
   const where: Prisma.GradeWhereInput = isAdministrator(user)
     ? {}
     : isLearnerOnly(user)
-      ? { learnerId: user.id }
+      ? { learnerId }
       : { lesson: { course: assignedCourseScope(user) } };
   const gradesByLesson = await prisma.grade.groupBy({
     by: ["lessonId"],

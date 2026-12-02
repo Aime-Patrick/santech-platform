@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { archiveCatalogItem, createCatalogItem, updateCatalogItem } from "../api/catalog-api";
+import { archiveCatalogItem, createCatalogItem, linkCourseToProgram, updateCatalogItem } from "../api/catalog-api";
 import { createTaxonomy, deleteTaxonomy, type TaxonomyType, updateTaxonomy } from "../api/taxonomy-api";
 import { catalogKeys } from "../queryKeys";
 import type { CatalogItemInput } from "../types";
@@ -12,6 +12,17 @@ export function useCreateCatalogItem() {
 export function useUpdateCatalogItem() {
   const queryClient = useQueryClient();
   return useMutation({ mutationFn: (input: CatalogItemInput & { id: string }) => updateCatalogItem(input), onSuccess: (_, variables) => { queryClient.invalidateQueries({ queryKey: catalogKeys.lists() }); queryClient.invalidateQueries({ queryKey: catalogKeys.detail(variables.slug) }); } });
+}
+
+export function useLinkCourseToProgram() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: linkCourseToProgram,
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: catalogKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: catalogKeys.programCourses(variables.programId) });
+    },
+  });
 }
 
 export function useArchiveCatalogItem() {

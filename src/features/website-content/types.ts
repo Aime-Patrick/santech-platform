@@ -7,6 +7,7 @@ export type WebsiteEntry = {
   title: string | null;
   status: string;
   sourceUpdatedAt: string | null;
+  updatedAt: string;
   payload: unknown;
 };
 

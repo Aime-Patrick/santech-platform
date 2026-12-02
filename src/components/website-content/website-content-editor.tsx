@@ -13,10 +13,19 @@ import {
   FilePen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { FacetBloomLoader } from "@/components/ui/facet-bloom-loader";
+import { PublishedBadge } from "@/components/shared/status-badge";
 import { Input } from "@/components/ui/input";
 import { AssetPicker } from "@/components/website-content/asset-picker";
 import { useDeleteWebsiteEntry, useUpdateWebsiteEntry, useWebsiteEntry } from "@/features/website-content";
 import { useAdminAppointments, usePublishAdminAppointment } from "@/features/appointments/hooks/use-appointments";
+import { slugify } from "@/lib/slugify";
+import {
+  DrivingChangeSectionField,
+  DrivingChangeTopicField,
+  type DrivingChangeSectionKey,
+} from "@/components/website-content/driving-change-fields";
 
 function AppointmentLinkField({
   value,
@@ -45,6 +54,7 @@ function AppointmentLinkField({
   return (
     <div className="grid gap-2 sm:col-span-2">
       <span className="text-xs font-medium text-slate-700">Public appointment link</span>
+      {/* Keep this native picker so archived schedules can remain disabled as native options. */}
       <select
         value={selectedSchedule?.slug ?? ""}
         disabled={disabled || appointmentsQuery.isLoading}
@@ -65,8 +75,8 @@ function AppointmentLinkField({
         ))}
       </select>
       {selectedSchedule?.status === "DRAFT" ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
-          <p className="text-xs text-amber-900">This schedule is a draft. Publish it to make its booking link public.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted px-3 py-2.5">
+          <p className="text-xs text-foreground">This schedule is a draft. Publish it to make its booking link public.</p>
           <Button
             type="button"
             size="sm"
@@ -95,7 +105,7 @@ function AppointmentLinkField({
         className="h-10"
       />
       {appointmentsQuery.isError ? (
-        <p role="alert" className="text-xs text-red-600">
+        <p role="alert" className="text-xs text-destructive">
           Appointment schedules could not be loaded. You can still enter an external booking URL.
         </p>
       ) : schedules.filter((schedule) => schedule.status === "PUBLISHED").length === 0 ? (
@@ -108,7 +118,7 @@ function AppointmentLinkField({
         </p>
       )}
       {publishMutation.isError ? (
-        <p role="alert" className="text-xs text-red-600">{publishMutation.error.message}</p>
+        <p role="alert" className="text-xs text-destructive">{publishMutation.error.message}</p>
       ) : null}
     </div>
   );
@@ -140,6 +150,33 @@ const isVideoField = (key: string) => /video/i.test(key) && !/poster|image|thumb
 const isMediaField = (key: string) =>
   /(image|logo|media|photo|thumbnail|video|poster|favicon|pdf|document|^file$)/i.test(key);
 
+function bodyToPlainText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return "";
+  return value
+    .filter((block): block is { type: string; children?: Array<{ type: string; text?: string }> } =>
+      Boolean(block) && typeof block === "object" && "type" in block && (block as { type?: unknown }).type === "paragraph"
+    )
+    .map((block) => (block.children ?? [])
+      .filter((child) => child.type === "text")
+      .map((child) => child.text ?? "")
+      .join(""))
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function plainTextToBody(value: string) {
+  return value
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
+    .map((text) => ({ type: "paragraph", children: [{ type: "text", text }] }));
+}
+
+function isDrivingChangeSection(value: unknown): value is DrivingChangeSectionKey {
+  return value === "impact" || value === "career";
+}
+
 function formatDate(value: string | null | undefined) {
   if (!value) return "—";
   return new Date(value).toLocaleDateString("en-GB", {
@@ -153,22 +190,10 @@ function formatDate(value: string | null | undefined) {
 
 function StatusBadge({ status }: { status: string }) {
   if (status === "PUBLISHED")
-    return (
-      <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
-        Published
-      </span>
-    );
+    return <PublishedBadge />;
   if (status === "ARCHIVED")
-    return (
-      <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
-        Archived
-      </span>
-    );
-  return (
-    <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
-      Draft
-    </span>
-  );
+    return <Badge variant="secondary">Archived</Badge>;
+  return <Badge variant="outline">Draft</Badge>;
 }
 
 // ─── Dropdown ─────────────────────────────────────────────────────────────────
@@ -199,7 +224,7 @@ export function WebsiteContentEditor({ id }: { id: string }) {
   const [original, setOriginal] = React.useState({ title: "", slug: "", payload: "" });
   const [status, setStatus] = React.useState("DRAFT");
   const [viewMode, setViewMode] = React.useState<"DRAFT" | "PUBLISHED">("DRAFT");
-  const [certificatePublishError, setCertificatePublishError] = React.useState("");
+  const [publishError, setPublishError] = React.useState("");
 
   // Dropdown state
   const [saveMenuOpen, setSaveMenuOpen] = React.useState(false);
@@ -211,17 +236,53 @@ export function WebsiteContentEditor({ id }: { id: string }) {
     const nextEntry = entryQuery.data?.data?.[0] as Entry | undefined;
     if (!nextEntry) return;
 
-    const nextTitle =
-      nextEntry.title ??
-      String(
-        nextEntry.payload?.label ??
-        nextEntry.payload?.stage ??
-        nextEntry.payload?.year ??
-        nextEntry.payload?.title ??
-        "Untitled entry"
-      );
-
     const nextPayload = { ...(nextEntry.payload ?? {}) };
+
+    if (nextEntry.contentType === "site-stat") {
+      const defaults: Record<string, unknown> = { value: 0, suffix: "", label: "" };
+      for (const [key, val] of Object.entries(defaults)) {
+        if (!(key in nextPayload)) nextPayload[key] = val;
+      }
+    }
+
+    if (nextEntry.contentType === "driving-change-story") {
+      const defaults: Record<string, unknown> = {
+        title: "",
+        slug: nextEntry.slug ?? "",
+        sectionKey: "impact",
+        category: "",
+        categoryLabel: "",
+        publishedDate: "",
+        readingTime: "3 min read",
+        coverImage: null,
+        coverImageAlt: "",
+        excerpt: "",
+        location: "",
+        institution: "",
+        body: [],
+        statLabel: "",
+        statValue: "",
+      };
+      for (const [key, val] of Object.entries(defaults)) {
+        if (!(key in nextPayload)) nextPayload[key] = val;
+      }
+      if (typeof nextPayload.publishedDate === "string") {
+        nextPayload.publishedDate = nextPayload.publishedDate.slice(0, 10);
+      }
+    }
+
+    if (nextEntry.contentType === "driving-change-topic") {
+      const defaults: Record<string, unknown> = {
+        topicId: "",
+        sectionKey: "impact",
+        label: "",
+        subtitle: "",
+        sortOrder: 0,
+      };
+      for (const [key, val] of Object.entries(defaults)) {
+        if (!(key in nextPayload)) nextPayload[key] = val;
+      }
+    }
 
     if (nextEntry.contentType === "site-setting") {
       const defaults: Record<string, unknown> = {
@@ -260,12 +321,42 @@ export function WebsiteContentEditor({ id }: { id: string }) {
       }
     }
 
+    if (nextEntry.contentType === "recognition") {
+      const defaults: Record<string, unknown> = {
+        title: "New recognition",
+        year: "",
+        description: "",
+        badge: "",
+        image: null,
+        imageAlt: "",
+      };
+      for (const [key, val] of Object.entries(defaults)) {
+        if (!(key in nextPayload)) nextPayload[key] = val;
+      }
+    }
+
+    const topicTitle =
+      (nextEntry.contentType === "site-stat" || nextEntry.contentType === "driving-change-topic") &&
+      typeof nextPayload.label === "string" && nextPayload.label.trim()
+        ? nextPayload.label
+        : null;
+    const storyTitle = nextEntry.contentType === "driving-change-story" &&
+      typeof nextPayload.title === "string" && nextPayload.title.trim()
+        ? nextPayload.title
+        : null;
+    const nextTitle = topicTitle ?? storyTitle ?? nextEntry.title ?? String(
+      nextPayload.label ?? nextPayload.stage ?? nextPayload.year ?? nextPayload.title ?? "Untitled entry"
+    );
+    const nextSlug = nextEntry.contentType === "driving-change-story"
+      ? String(nextPayload.slug ?? nextEntry.slug ?? "")
+      : nextEntry.slug ?? "";
+
     setEntry(nextEntry as Entry);
     setPayload(nextPayload);
     setTitle(nextTitle);
-    setSlug(nextEntry.slug ?? "");
+    setSlug(nextSlug);
     setStatus(nextEntry.status ?? "DRAFT");
-    setOriginal({ title: nextTitle, slug: nextEntry.slug ?? "", payload: JSON.stringify(nextPayload) });
+    setOriginal({ title: nextTitle, slug: nextSlug, payload: JSON.stringify(nextPayload) });
   }, [entryQuery.data]);
 
   const dirty =
@@ -280,16 +371,92 @@ export function WebsiteContentEditor({ id }: { id: string }) {
 
   function save(nextStatus: string) {
     if (!entry) return;
-    if (entry.contentType === "certificate" && nextStatus === "PUBLISHED") {
-      const required = ["title", "issuer", "description", "image"];
-      const missing = required.filter((key) => !String(payload[key] ?? "").trim());
+    const requiredByType: Record<string, string[]> = {
+      certificate: ["title", "issuer", "description", "image"],
+      recognition: ["title", "year", "description", "image"],
+      "site-stat": ["value", "label"],
+      "driving-change-topic": ["topicId", "sectionKey", "label", "subtitle", "sortOrder"],
+      "driving-change-story": ["title", "sectionKey", "category", "publishedDate", "excerpt", "body"],
+      "san-hub-hero-slide": ["title", "eyebrow", "description", "cta", "href", "image", "sortOrder"],
+    };
+    const required = requiredByType[entry.contentType];
+    if (required && nextStatus === "PUBLISHED") {
+      const missing = required.filter((key) =>
+        !(key === "body" ? bodyToPlainText(payload[key]) : String(payload[key] ?? "")).trim()
+      );
       if (missing.length > 0) {
-        setCertificatePublishError("Add the certificate title, issuer, description, and image before publishing.");
+        setPublishError(
+          entry.contentType === "certificate"
+            ? "Add the certificate title, issuer, description, and image before publishing."
+            : entry.contentType === "recognition"
+              ? "Add the recognition title, year, description, and image before publishing."
+              : entry.contentType === "site-stat"
+                ? "Add a numeric value and label before publishing this site stat."
+                : entry.contentType === "driving-change-topic"
+                  ? "Complete the topic ID, section, label, subtitle, and order before publishing."
+                  : entry.contentType === "driving-change-story"
+                    ? "Complete the story title, section, topic, date, excerpt, and body before publishing."
+                    : "Complete the slide eyebrow, description, button label, link, image, and order before publishing."
+        );
         return;
       }
     }
-    setCertificatePublishError("");
+    if (
+      entry.contentType === "site-stat" &&
+      nextStatus === "PUBLISHED" &&
+      (typeof payload.value !== "number" || !Number.isFinite(payload.value) || payload.value < 0)
+    ) {
+      setPublishError("Enter a non-negative numeric value before publishing this site stat.");
+      return;
+    }
+    if (entry.contentType === "driving-change-topic" && nextStatus === "PUBLISHED") {
+      const topicId = String(payload.topicId ?? "").trim();
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(topicId)) {
+        setPublishError("Use a lowercase topic ID with words separated by hyphens.");
+        return;
+      }
+      if (!isDrivingChangeSection(payload.sectionKey) || typeof payload.sortOrder !== "number" || !Number.isFinite(payload.sortOrder) || payload.sortOrder < 0) {
+        setPublishError("Choose a valid section and a non-negative topic order.");
+        return;
+      }
+    }
+    if (entry.contentType === "driving-change-story" && nextStatus === "PUBLISHED") {
+      if (!isDrivingChangeSection(payload.sectionKey)) {
+        setPublishError("Choose Impact in action or Career outreach for this story.");
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.publishedDate ?? "")) || Number.isNaN(Date.parse(`${payload.publishedDate}T00:00:00Z`))) {
+        setPublishError("Choose a valid publication date for this story.");
+        return;
+      }
+    }
+    if (entry.contentType === "san-hub-hero-slide" && nextStatus === "PUBLISHED") {
+      const href = String(payload.href ?? "").trim();
+      const isSafeHref = (href.startsWith("/") && !href.startsWith("//")) || /^https:\/\//i.test(href);
+      const order = payload.sortOrder;
+      if (!title.trim() || !isSafeHref || typeof order !== "number" || !Number.isInteger(order) || order < 0) {
+        setPublishError("Use a headline, a site path or HTTPS link, and a whole-number order of 0 or higher.");
+        return;
+      }
+    }
+    const generatedSlug = entry.contentType === "driving-change-story"
+      ? slug.trim() || slugify(title.trim())
+      : slug;
+    if (entry.contentType === "driving-change-story" && nextStatus === "PUBLISHED" && !generatedSlug) {
+      setPublishError("The story title needs letters or numbers to generate its URL.");
+      return;
+    }
+    setPublishError("");
     const generatedPayload = { ...payload };
+    if (entry.contentType === "driving-change-story") {
+      generatedPayload.title = title.trim();
+      generatedPayload.slug = generatedSlug;
+      if (typeof generatedPayload.body === "string") generatedPayload.body = plainTextToBody(generatedPayload.body);
+    } else if (entry.contentType === "san-hub-hero-slide") {
+      generatedPayload.title = title.trim();
+    } else if (entry.contentType === "driving-change-topic") {
+      generatedPayload.label = String(generatedPayload.label ?? "").trim();
+    }
     Object.keys(generatedPayload)
       .filter((key) => isMediaField(key) && key !== "file")
       .forEach((key) => {
@@ -297,13 +464,14 @@ export function WebsiteContentEditor({ id }: { id: string }) {
           generatedPayload[key + "Alt"] = title.trim() || fieldLabel(key);
       });
     updateMutation.mutate(
-      { id: entry.id, title: title.trim() || "Untitled entry", slug, payload: generatedPayload, status: nextStatus },
+      { id: entry.id, title: title.trim() || "Untitled entry", slug: generatedSlug, payload: generatedPayload, status: nextStatus },
       {
         onSuccess: (result) => {
           setEntry(result.data as Entry);
           setPayload(generatedPayload);
+          setSlug(generatedSlug);
           setStatus(result.data.status);
-          setOriginal({ title: title.trim() || "Untitled entry", slug, payload: JSON.stringify(generatedPayload) });
+          setOriginal({ title: title.trim() || "Untitled entry", slug: generatedSlug, payload: JSON.stringify(generatedPayload) });
           setSaveMenuOpen(false);
         },
       }
@@ -320,7 +488,7 @@ export function WebsiteContentEditor({ id }: { id: string }) {
   if (entryQuery.isLoading)
     return (
       <div className="flex min-h-[400px] items-center justify-center">
-        <div className="text-sm text-slate-500">Loading entry…</div>
+        <FacetBloomLoader label="Loading entry…" size={40} className="text-slate-500" />
       </div>
     );
   if (!entry)
@@ -334,7 +502,7 @@ export function WebsiteContentEditor({ id }: { id: string }) {
 
   const maxLength = (key: string) =>
     /description|body|content/i.test(key) ? 400
-    : /slug|label|title|name|stage/i.test(key) ? 100
+    : /slug|topicId|label|title|name|stage/i.test(key) ? 100
     : /imageAlt/i.test(key) ? 255
     : null;
 
@@ -350,8 +518,10 @@ export function WebsiteContentEditor({ id }: { id: string }) {
   const fields = Object.entries(payload).filter(
     ([key, value]) =>
       !hidden.has(key) &&
+      key !== "slug" &&
+      !(entry.contentType === "driving-change-story" && key === "categoryLabel") &&
       !/(alt)$/i.test(key) &&
-      (["string", "number", "boolean"].includes(typeof value) || isMediaField(key))
+      (["string", "number", "boolean"].includes(typeof value) || isMediaField(key) || (entry.contentType === "driving-change-story" && key === "body"))
   );
 
   // Split fields: media vs text
@@ -359,11 +529,69 @@ export function WebsiteContentEditor({ id }: { id: string }) {
   const textFields = fields.filter(([key]) => !isMediaField(key));
 
   function renderTextField([key, value]: [string, unknown]) {
-    const label = fieldLabel(key);
-    const required = requiredFields.has(key);
+    const heroFieldLabels: Record<string, string> = {
+      title: "Headline",
+      cta: "Button label",
+      href: "Button link",
+      sortOrder: "Display order",
+    };
+    const label = entry?.contentType === "san-hub-hero-slide"
+      ? heroFieldLabels[key] ?? fieldLabel(key)
+      : fieldLabel(key);
+    const required = requiredFields.has(key) ||
+      (entry?.contentType === "driving-change-topic" && ["topicId", "sectionKey", "subtitle", "sortOrder"].includes(key)) ||
+      (entry?.contentType === "driving-change-story" && ["sectionKey", "category", "publishedDate", "excerpt", "body"].includes(key));
     const hint = maxLength(key);
     const inputCls =
       "h-11 w-full rounded-lg border border-slate-200 bg-white px-4 text-sm text-slate-900 outline-none transition focus:border-[#7b79ff] focus:ring-2 focus:ring-[#d9d8ff] disabled:bg-slate-50 disabled:text-slate-400";
+
+    if ((entry?.contentType === "driving-change-story" || entry?.contentType === "driving-change-topic") && key === "sectionKey") {
+      return (
+        <DrivingChangeSectionField
+          key={key}
+          value={String(value ?? "impact")}
+          disabled={readOnly}
+          onChange={(sectionKey) => setPayload((current) => ({
+            ...current,
+            sectionKey,
+            ...(entry?.contentType === "driving-change-story" ? { category: "", categoryLabel: "" } : {}),
+          }))}
+        />
+      );
+    }
+
+    if (entry?.contentType === "driving-change-story" && key === "category") {
+      return (
+        <DrivingChangeTopicField
+          key={key}
+          sectionKey={isDrivingChangeSection(payload.sectionKey) ? payload.sectionKey : "impact"}
+          value={String(value ?? "")}
+          disabled={readOnly}
+          onChange={(topic) => setPayload((current) => ({
+            ...current,
+            sectionKey: topic.sectionKey,
+            category: topic.topicId,
+            categoryLabel: topic.label,
+          }))}
+        />
+      );
+    }
+
+    if (entry?.contentType === "driving-change-story" && key === "body") {
+      return (
+        <label key={key} className="grid gap-1.5 sm:col-span-2">
+          <span className="text-xs font-medium text-slate-700">Story body<sup className="text-red-500">*</sup></span>
+          <textarea
+            value={bodyToPlainText(value)}
+            disabled={readOnly}
+            onChange={(event) => setPayload((current) => ({ ...current, body: event.target.value }))}
+            placeholder="Write the story. Separate paragraphs with a blank line."
+            className="min-h-48 w-full resize-y rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-[#7b79ff] focus:ring-2 focus:ring-[#d9d8ff] disabled:bg-slate-50 disabled:text-slate-400"
+          />
+          <span className="text-xs text-muted-foreground">Paragraphs are published as website story text.</span>
+        </label>
+      );
+    }
 
     if (key === "calendlyUrl") {
       return (
@@ -385,6 +613,7 @@ export function WebsiteContentEditor({ id }: { id: string }) {
           <span className="text-xs font-medium text-slate-700">
             {label}{required && <sup className="text-red-500">*</sup>}
           </span>
+          {/* Keep these short enums native for familiar keyboard and mobile system picker behavior. */}
           <select
             value={String(value ?? options[0][0])}
             disabled={readOnly}
@@ -424,7 +653,7 @@ export function WebsiteContentEditor({ id }: { id: string }) {
         <span className="text-xs font-medium text-slate-700">
           {label}{required && <sup className="text-red-500">*</sup>}
         </span>
-        {typeof value === "string" && value.length > 90 ? (
+        {typeof value === "string" && (value.length > 90 || key === "excerpt" || key === "subtitle") ? (
           <textarea
             value={String(value)}
             disabled={readOnly}
@@ -433,22 +662,41 @@ export function WebsiteContentEditor({ id }: { id: string }) {
           />
         ) : (
           <input
-            type={typeof value === "number" || /sortOrder|year/i.test(key) ? "number" : "text"}
+            type={key === "publishedDate" ? "date" : typeof value === "number" || /sortOrder|year/i.test(key) ? "number" : "text"}
             value={String(value ?? "")}
             disabled={readOnly}
-            onChange={(e) =>
-              setPayload((p) => ({
-                ...p,
-                [key]:
-                  typeof value === "number" || /sortOrder|year/i.test(key)
-                    ? Number(e.target.value)
-                    : e.target.value,
-              }))
-            }
+            onChange={(e) => {
+              const nextValue = e.target.value === ""
+                ? ""
+                  : typeof value === "number" || /sortOrder|year/i.test(key) || (entry?.contentType === "site-stat" && key === "value")
+                  ? Number(e.target.value)
+                  : e.target.value;
+              setPayload((p) => ({ ...p, [key]: nextValue }));
+              if (key === "title" || ((entry?.contentType === "site-stat" || entry?.contentType === "driving-change-topic") && key === "label")) setTitle(String(nextValue));
+              if (key === "title" && entry?.contentType === "driving-change-story") setTitle(String(nextValue));
+            }}
+            min={entry?.contentType === "site-stat" && key === "value" ? 0 : undefined}
+            step={entry?.contentType === "san-hub-hero-slide" && key === "sortOrder" ? 1 : undefined}
+            maxLength={key === "topicId" || key === "slug" ? 100 : undefined}
+            placeholder={entry?.contentType === "site-stat"
+              ? key === "value" ? "e.g. 2500" : key === "suffix" ? "e.g. + or %" : key === "label" ? "e.g. SAN HUB beneficiaries" : undefined
+              : entry?.contentType === "san-hub-hero-slide"
+                ? key === "eyebrow" ? "e.g. Featured courses"
+                  : key === "description" ? "A short description of this slide"
+                    : key === "cta" ? "e.g. Explore courses"
+                      : key === "href" ? "/san-hub/courses or an HTTPS link"
+                        : key === "sortOrder" ? "0"
+                          : undefined
+              : entry?.contentType === "driving-change-topic" && key === "topicId"
+                ? "systems-in-use"
+              : undefined}
             className={inputCls}
           />
         )}
         {hint && <span className="text-[11px] text-slate-400">max. {hint} characters</span>}
+        {entry?.contentType === "driving-change-topic" && key === "topicId" ? (
+          <span className="text-xs text-muted-foreground">Stable ID used to connect stories to this topic.</span>
+        ) : null}
       </label>
     );
   }
@@ -604,9 +852,14 @@ export function WebsiteContentEditor({ id }: { id: string }) {
                   <span>{formatDate(entry.sourceUpdatedAt)}</span>
                 </div>
               )}
-              {certificatePublishError && (
-                <p role="alert" className="text-xs leading-5 text-red-600">
-                  {certificatePublishError}
+              {publishError && (
+        <p role="alert" className="text-xs leading-5 text-destructive">
+                  {publishError}
+                </p>
+              )}
+              {updateMutation.isError && (
+                <p role="alert" className="text-xs leading-5 text-destructive">
+                  {updateMutation.error.message}
                 </p>
               )}
             </div>

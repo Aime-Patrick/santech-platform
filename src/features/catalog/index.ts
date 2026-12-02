@@ -1,3 +1,3 @@
-export { useCatalogItem, useCatalogItems, useCatalogOptions, useTaxonomy } from "./hooks/useCatalogQueries";
-export { useArchiveCatalogItem, useCreateCatalogItem, useCreateTaxonomy, useUpdateCatalogItem, useUpdateTaxonomy, useDeleteTaxonomy } from "./hooks/useCatalogMutations";
-export type { CatalogItem, CatalogItemInput } from "./types";
+export { useCatalogItem, useCatalogItems, useCatalogOptions, useProgramCourses, useTaxonomy } from "./hooks/useCatalogQueries";
+export { useArchiveCatalogItem, useCreateCatalogItem, useCreateTaxonomy, useLinkCourseToProgram, useUpdateCatalogItem, useUpdateTaxonomy, useDeleteTaxonomy } from "./hooks/useCatalogMutations";
+export type { CatalogItem, CatalogItemInput, CatalogProgramCourse, CatalogProgramCourses } from "./types";

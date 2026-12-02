@@ -64,7 +64,7 @@ export function CertificateTable({
       const matchLearner =
         cert.learner.firstName.toLowerCase().includes(q) ||
         cert.learner.lastName.toLowerCase().includes(q) ||
-        cert.learner.email.toLowerCase().includes(q);
+        (cert.learner.email?.toLowerCase().includes(q) ?? false);
 
       return matchNo || matchCourse || matchLearner;
     });
@@ -219,7 +219,7 @@ export function CertificateTable({
                         {cert.learner.firstName} {cert.learner.lastName}
                       </div>
                       <div className="text-[11px] text-muted-foreground truncate">
-                        {cert.learner.email}
+                        {cert.learner.email ?? "No email linked"}
                       </div>
                     </TableCell>
 

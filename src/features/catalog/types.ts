@@ -1,5 +1,20 @@
 import type { CatalogPresentation } from "@/lib/content/catalog-schemas";
 
+export type CatalogProgramCourse = {
+  id: string;
+  title: string;
+  slug: string;
+  status: string;
+  level: string | null;
+  durationWeeks: number | null;
+  sortOrder: number;
+};
+
+export type CatalogProgramCourses = {
+  linkedCourses: CatalogProgramCourse[];
+  availableCourses: Omit<CatalogProgramCourse, "sortOrder">[];
+};
+
 export type CatalogItem = {
   id: string;
   title: string;
@@ -25,6 +40,7 @@ export type CatalogItem = {
   categoryId?: string | null;
   courseCategory: { id?: string; name: string; slug: string } | null;
   course: { id: string; slug: string; title?: string } | null;
+  relatedCourses?: CatalogProgramCourse[];
   skills?: Array<{ skill: { id: string; name: string; slug: string }; sortOrder: number }>;
   tools?: Array<{ tool: { id: string; name: string; slug: string }; sortOrder: number }>;
   stats?: unknown;
@@ -32,6 +48,8 @@ export type CatalogItem = {
   details?: unknown;
   courseSeries?: unknown;
   courseTestimonials?: unknown;
+  feeAmount?: number | null;
+  feeCurrency?: string;
   presentation?: CatalogPresentation;
 };
 

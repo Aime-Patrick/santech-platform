@@ -13,6 +13,8 @@ const permissions = [
   ["dashboard.view", "View dashboard", "Dashboard"],
   ["users.view", "View users", "Users"],
   ["users.manage", "Manage users", "Users"],
+  ["learners.view", "View learners and trainees", "Learners"],
+  ["learners.manage", "Manage learners and trainees", "Learners"],
   ["roles.view", "View roles", "Roles"],
   ["roles.manage", "Manage roles and permissions", "Roles"],
   ["courses.view", "View courses", "Courses"],
@@ -34,6 +36,7 @@ const permissions = [
   ["certificates.issue", "Issue certificates", "Certificates"],
   ["certificates.revoke", "Revoke certificates", "Certificates"],
   ["notifications.manage", "Manage notifications", "Notifications"],
+  ["email_templates.manage", "Manage email templates", "Email"],
   ["appointments.view", "View appointment schedules", "Appointments"],
   ["appointments.manage", "Manage appointment schedules", "Appointments"],
   ["audit_logs.view", "View audit logs", "Audit"],
@@ -137,6 +140,7 @@ async function main() {
     "attendance.mark",
     "grades.view",
     "grades.manage",
+    "learners.view",
   ]);
 
   console.log(`Seeded ${permissionRecords.length} permissions and the default platform roles.`);

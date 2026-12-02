@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getCatalogItem, getCatalogItems, getCatalogOptions } from "../api/catalog-api";
+import { getCatalogItem, getCatalogItems, getCatalogOptions, getProgramCourses } from "../api/catalog-api";
 import { getTaxonomy, type TaxonomyType } from "../api/taxonomy-api";
 import { catalogKeys } from "../queryKeys";
 
@@ -9,6 +9,14 @@ export function useCatalogOptions() {
 
 export function useCatalogItems() {
   return useQuery({ queryKey: catalogKeys.list(), queryFn: getCatalogItems });
+}
+
+export function useProgramCourses(programId: string) {
+  return useQuery({
+    queryKey: catalogKeys.programCourses(programId),
+    queryFn: () => getProgramCourses(programId),
+    enabled: Boolean(programId),
+  });
 }
 
 export function useCatalogItem(slug: string) {

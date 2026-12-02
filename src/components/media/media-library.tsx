@@ -29,6 +29,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -42,6 +44,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AssetUploadProgress } from "@/components/media/asset-upload-progress";
+import { useAssetUploadQueue } from "@/features/website-content/hooks/use-asset-upload-queue";
+import { useFileUpload } from "@/hooks/use-file-upload";
 import {
   Sheet,
   SheetContent,
@@ -57,8 +62,8 @@ import {
   useUpdateAsset,
   useReplaceAsset,
   useMoveAssets,
-  useUploadAsset,
 } from "@/features/website-content";
+import type { FileWithPreview } from "@/hooks/use-file-upload";
 import type { Asset, AssetFolder } from "@/features/website-content/types";
 
 function isVideo(asset: Asset) {
@@ -94,8 +99,26 @@ export function MediaLibrary({ folder = "" }: { folder?: string }) {
   const createFolderMutation = useCreateAssetFolder();
   const [sort, setSort] = React.useState("recent");
   const [typeFilter, setTypeFilter] = React.useState("all");
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
-  const upload = useUploadAsset();
+  const {
+    items: uploadItems,
+    addFiles: addFilesToQueue,
+    retry: retryUpload,
+    dismiss: dismissUpload,
+    clearFinished: clearFinishedUploads,
+    duplicateNotice,
+  } = useAssetUploadQueue();
+  const onFilesAdded = React.useCallback((files: FileWithPreview[]) => {
+    addFilesToQueue(files, folder);
+  }, [folder, addFilesToQueue]);
+  const [fileUploadState, fileUploadActions] = useFileUpload({
+    multiple: true,
+    accept: "image/*,video/*,.pdf",
+    onFilesAdded,
+  });
+  const clearUploadFiles = fileUploadActions.clearFiles;
+  React.useEffect(() => {
+    if (fileUploadState.files.length > 0) clearUploadFiles();
+  }, [fileUploadState.files.length, clearUploadFiles]);
   const assetsQuery = useInfiniteAssets(folder);
   const foldersQuery = useAssetFolders(folder);
   const allFoldersQuery = useAssetFolders(undefined, true);
@@ -189,16 +212,6 @@ export function MediaLibrary({ folder = "" }: { folder?: string }) {
     if (!fileItem || !replaceTarget) return;
     replaceMutation.mutate({ id: replaceTarget, file: fileItem }, { onSettled: () => { setReplaceTarget(null); if (replaceInputRef.current) replaceInputRef.current.value = ""; } });
   };
-  const onUpload = (files: FileList | null) => {
-    if (!files?.length) return;
-    Array.from(files).forEach((file) =>
-      upload.mutate({
-        file,
-        folder,
-      }),
-    );
-  };
-
   return (
     <section className="min-h-full text-[#172554]">
       <div className="mx-auto max-w-[1500px]">
@@ -221,16 +234,7 @@ export function MediaLibrary({ folder = "" }: { folder?: string }) {
           </div>
           <div className="relative">
             <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept="image/*,video/*,.pdf"
-              className="sr-only"
-              onChange={(event) => {
-                onUpload(event.target.files);
-                event.currentTarget.value = "";
-                setNewOpen(false);
-              }}
+              {...fileUploadActions.getInputProps({ className: "sr-only" })}
             />
             <Button
               type="button"
@@ -254,7 +258,10 @@ export function MediaLibrary({ folder = "" }: { folder?: string }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => {
+                    fileUploadActions.openFileDialog();
+                    setNewOpen(false);
+                  }}
                   className="flex w-full items-center gap-3 rounded px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-[#f1f0ff] hover:text-[#3730d8]"
                 >
                   <Upload className="size-4 text-slate-400" /> File upload
@@ -408,7 +415,7 @@ export function MediaLibrary({ folder = "" }: { folder?: string }) {
               <Link
                 key={item.path}
                 href={`/dashboard/media?folder=${encodeURIComponent(item.path)}`}
-                className="relative flex min-h-[56px] items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 text-sm shadow-sm transition hover:border-[#a7a3ff] hover:shadow"
+                className="relative flex min-h-[56px] items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 text-sm shadow-sm transition-colors hover:border-[#a7a3ff]"
               >
                 <input
                   type="checkbox"
@@ -425,10 +432,14 @@ export function MediaLibrary({ folder = "" }: { folder?: string }) {
         ) : null}
 
         <div
+          onDragEnter={fileUploadActions.handleDragEnter}
+          onDragLeave={fileUploadActions.handleDragLeave}
+          onDragOver={fileUploadActions.handleDragOver}
+          onDrop={fileUploadActions.handleDrop}
           className={
-            view === "grid"
+            `${view === "grid"
               ? "mt-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5"
-              : "mt-6 overflow-hidden rounded-lg border border-slate-200 bg-white"
+              : "mt-6 overflow-hidden rounded-lg border border-slate-200 bg-white"}${fileUploadState.isDragging ? " outline outline-2 outline-primary outline-offset-2" : ""}`
           }
         >
           {assetsQuery.isLoading ? (
@@ -490,7 +501,7 @@ export function MediaLibrary({ folder = "" }: { folder?: string }) {
             />
           )}
           {assetsQuery.isError ? (
-            <div role="alert" className="col-span-full flex flex-wrap items-center justify-center gap-3 rounded-lg border border-red-200 bg-red-50 px-6 py-10 text-center text-sm text-red-700">
+            <div role="alert" className="col-span-full flex flex-wrap items-center justify-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-6 py-10 text-center text-sm text-destructive">
               <span>Media could not be loaded. {assetsQuery.error.message}</span>
               <Button type="button" variant="outline" className="bg-white" onClick={() => void assetsQuery.refetch()}>
                 Try again
@@ -519,9 +530,18 @@ export function MediaLibrary({ folder = "" }: { folder?: string }) {
             </span>
           ) : null}
         </div>
-        {upload.isError ? (
-          <p className="mt-4 text-sm text-red-600">{upload.error.message}</p>
+        {fileUploadState.errors.length > 0 ? (
+          <p role="alert" className="mt-4 text-sm text-destructive">{fileUploadState.errors.join(" ")}</p>
         ) : null}
+        {uploadItems.length > 0 || duplicateNotice ? <div className="mt-6">
+          <AssetUploadProgress
+            items={uploadItems}
+            onRetry={retryUpload}
+            onDismiss={dismissUpload}
+            onClearFinished={clearFinishedUploads}
+            notice={duplicateNotice}
+          />
+        </div> : null}
         <AssetDetailsSheet
           asset={selectedAsset}
           open={Boolean(selectedAsset)}
@@ -569,20 +589,23 @@ export function MediaLibrary({ folder = "" }: { folder?: string }) {
               <DialogDescription>Choose where these files should be stored.</DialogDescription>
             </DialogHeader>
             <form onSubmit={submitMove} className="grid gap-4">
-              <label className="grid gap-2 text-sm font-medium" htmlFor="move-media-folder">
+              <div className="grid gap-2 text-sm font-medium">
                 Destination folder
-                <select
-                  id="move-media-folder"
-                  value={moveFolder}
-                  onChange={(event) => setMoveFolder(event.target.value)}
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm font-normal"
-                >
-                  <option value="">Home</option>
-                  {allFolders.map((item) => (
-                    <option key={item.path} value={item.path}>{item.path}</option>
-                  ))}
-                </select>
-              </label>
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<Button type="button" variant="outline" className="w-full justify-between font-normal" />}>
+                    {moveFolder || "Home"}
+                    <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-[var(--anchor-width)]">
+                    <DropdownMenuRadioGroup value={moveFolder} onValueChange={(value) => setMoveFolder(value ?? "")}>
+                      <DropdownMenuRadioItem value="">Home</DropdownMenuRadioItem>
+                      {allFolders.map((item) => (
+                        <DropdownMenuRadioItem key={item.path} value={item.path}>{item.path}</DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
               {allFoldersQuery.isError ? (
                 <p className="text-sm text-destructive">Available folders could not be loaded. Try again before moving files.</p>
               ) : null}
@@ -629,7 +652,7 @@ function AssetCard({ asset, onOpen, selected, onToggle, onReplace, onMove }: { a
   return (
     <article
       onClick={onOpen}
-      className="relative cursor-pointer overflow-visible rounded-lg border border-slate-200 bg-white shadow-sm transition hover:shadow-md"
+      className="relative cursor-pointer overflow-visible rounded-lg border border-slate-200 bg-white shadow-sm transition-colors hover:border-primary/50"
     >
       <div className="relative aspect-[1.6] overflow-hidden rounded-t-lg bg-slate-100">
         <input
@@ -1014,11 +1037,11 @@ function AssetDetailsSheet({
         </div>
         <div className="space-y-4 px-6 py-5">
           <label className="grid gap-2 text-sm font-medium text-slate-700">
-            <span className="flex items-center gap-1">File name <span className="text-red-500">*</span></span>
+            <span className="flex items-center gap-1">File name <span className="text-destructive">*</span></span>
             <Input value={name} readOnly />
           </label>
           <label className="grid gap-2 text-sm font-medium text-slate-700">
-            <span className="flex items-center gap-1">Location<span className="text-red-500">*</span></span>
+            <span className="flex items-center gap-1">Location<span className="text-destructive">*</span></span>
             <div className="flex h-10 items-center justify-between rounded-md border border-slate-200 px-3 text-sm text-slate-600">
               {location}
               <ChevronDown className="size-4 text-slate-400" />
@@ -1041,14 +1064,14 @@ function AssetDetailsSheet({
         </div>
         <div className="sticky bottom-0 z-10 border-t border-slate-200 bg-white">
           {update.isError || remove.isError ? (
-            <p className="px-6 pt-3 text-sm text-red-600">
+            <p className="px-6 pt-3 text-sm text-destructive">
               {(update.error ?? remove.error) instanceof Error
                 ? ((update.error ?? remove.error) as Error).message
                 : "The action failed. Please try again."}
             </p>
           ) : null}
           {update.isSuccess ? (
-            <p className="px-6 pt-3 text-sm text-emerald-600">
+            <p className="px-6 pt-3 text-sm text-primary">
               Changes saved.
             </p>
           ) : null}
@@ -1060,7 +1083,7 @@ function AssetDetailsSheet({
               title="Delete media"
               disabled={remove.isPending}
               onClick={handleDelete}
-              className="text-red-600 hover:text-red-700"
+              className="text-destructive hover:text-destructive"
             >
               <Trash2 className="size-4" />
             </Button>

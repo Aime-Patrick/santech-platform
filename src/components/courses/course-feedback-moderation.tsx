@@ -12,7 +12,7 @@ type Item = {
   rating?: number;
   status: string;
   course: { title: string };
-  learner: { firstName: string; lastName: string; email: string };
+  learner: { firstName: string; lastName: string; email: string | null };
 };
 
 export function CourseFeedbackModeration({ initialItems }: { initialItems: Item[] }) {
@@ -43,7 +43,7 @@ export function CourseFeedbackModeration({ initialItems }: { initialItems: Item[
                     {item.kind} · {item.course.title}
                   </p>
                   <h2 className="mt-1 font-semibold">{item.learner.firstName} {item.learner.lastName}</h2>
-                  <p className="text-xs text-muted-foreground">{item.learner.email}</p>
+                  <p className="text-xs text-muted-foreground">{item.learner.email ?? "No email linked"}</p>
                 </div>
                 {item.rating ? <span className="text-amber-600">{"★".repeat(item.rating)}</span> : null}
               </div>

@@ -1,18 +1,30 @@
 import { prisma } from "@/lib/db/prisma";
+import { ensureLearnerProfileForRecordId } from "@/lib/services/learner-service";
 
 export async function getLearnerDashboard(learnerId: string) {
+  learnerId = await ensureLearnerProfileForRecordId(learnerId);
   const enrollments = await prisma.enrollment.findMany({
     where: { learnerId },
     orderBy: { appliedAt: "desc" },
     include: {
-      course: { include: { lessons: { select: { id: true, title: true, sortOrder: true }, orderBy: { sortOrder: "asc" } } } },
+      course: {
+        include: {
+          lessons: { select: { id: true, title: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
+          catalogItem: { select: { imageAsset: { select: { url: true, alternativeText: true } } } },
+          programCourses: {
+            orderBy: { sortOrder: "asc" },
+            select: { program: { select: { title: true } } },
+          },
+        },
+      },
       cohort: { select: { name: true, startsAt: true, endsAt: true } },
     },
   });
   const courseIds = [...new Set(enrollments.map((enrollment) => enrollment.courseId))];
+  const cohortIds = [...new Set(enrollments.map((enrollment) => enrollment.cohortId).filter((id): id is string => Boolean(id)))];
   const [progress, attendance] = await Promise.all([
     prisma.lessonProgress.findMany({ where: { learnerId, lesson: { courseId: { in: courseIds } } }, select: { lessonId: true, completedAt: true } }),
-    prisma.attendance.findMany({ where: { learnerId, cohort: { courseId: { in: courseIds } } }, select: { cohortId: true, status: true } }),
+    prisma.attendance.findMany({ where: { learnerId, cohortId: { in: cohortIds } }, select: { cohortId: true, status: true } }),
   ]);
 
   return enrollments.map((enrollment) => {
@@ -28,39 +40,34 @@ export async function getLearnerDashboard(learnerId: string) {
   });
 }
 
-export function getLearnerAttendance(learnerId: string) {
+export async function getLearnerAttendance(learnerId: string) {
+  learnerId = await ensureLearnerProfileForRecordId(learnerId);
   return prisma.attendance.findMany({
     where: { learnerId },
     orderBy: { sessionDate: "desc" },
     include: {
-      cohort: { include: { course: { select: { title: true } } } },
+      cohort: { include: { program: { select: { title: true } }, course: { select: { title: true } } } },
       lesson: { select: { title: true } },
     },
   });
 }
 
-export function getCompletedLessonIds(courseId: string, learnerId: string) {
+export async function getCompletedLessonIds(courseId: string, learnerId: string) {
+  learnerId = await ensureLearnerProfileForRecordId(learnerId);
   return prisma.lessonProgress.findMany({
-    where: { learnerId, lesson: { courseId }, completedAt: { not: null } },
+    where: { learnerId, lesson: { courseId, status: "PUBLISHED" }, completedAt: { not: null } },
     select: { lessonId: true },
   });
 }
 
-export function getCourseCohorts(courseId: string) {
-  return prisma.cohort.findMany({
-    where: { courseId },
-    orderBy: [{ status: "asc" }, { startsAt: "asc" }],
-    include: {
-      members: { include: { learner: { select: { id: true, firstName: true, lastName: true, email: true } } } },
-    },
-  });
-}
-
-export function getCourseEnrollments(courseId: string) {
+export function getCourseEnrolledTrainees(courseId: string) {
   return prisma.enrollment.findMany({
-    where: { courseId, status: { notIn: ["REJECTED", "WITHDRAWN"] } },
+    where: { courseId, status: { in: ["APPROVED", "ACTIVE", "COMPLETED"] } },
     orderBy: { appliedAt: "asc" },
-    include: { learner: { select: { id: true, firstName: true, lastName: true, email: true } } },
+    include: {
+      learner: { select: { id: true, firstName: true, lastName: true, email: true } },
+      cohort: { select: { name: true } },
+    },
   });
 }
 

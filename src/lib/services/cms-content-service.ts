@@ -17,6 +17,7 @@ export const PUBLIC_CMS_CONTENT_TYPES = [
   "partner-brand",
   "product-milestone",
   "recognition",
+  "san-hub-hero-slide",
   "san-hub-book",
   "san-hub-book-category",
   "site-setting",

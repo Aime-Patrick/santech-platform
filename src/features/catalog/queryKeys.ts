@@ -4,5 +4,6 @@ export const catalogKeys = {
   list: () => [...catalogKeys.lists()] as const,
   details: () => [...catalogKeys.all, "detail"] as const,
   detail: (slug: string) => [...catalogKeys.details(), slug] as const,
+  programCourses: (programId: string) => [...catalogKeys.all, "program-courses", programId] as const,
   taxonomy: (type: string) => [...catalogKeys.all, "taxonomy", type] as const,
 };

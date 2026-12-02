@@ -6,14 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { slugify } from "@/lib/slugify";
+import { ProgramSelect } from "@/components/courses/program-select";
 import { useCreateCourse } from "@/features/courses";
 
 export function CourseCreateForm({ programs }: { programs: Array<{ id: string; title: string }> }) {
   const mutation = useCreateCourse();
   const router = useRouter();
   const [title, setTitle] = useState("");
-  const slug = slugify(title);
 
   return (
     <form onSubmit={(event) => { event.preventDefault(); mutation.mutate(new FormData(event.currentTarget), { onSuccess: () => router.refresh() }); }} className="grid gap-4 border-t border-slate-100 p-5 md:grid-cols-2">
@@ -23,15 +22,7 @@ export function CourseCreateForm({ programs }: { programs: Array<{ id: string; t
       </label>
       <label className="grid gap-2">
         <Label htmlFor="course-program">Program</Label>
-        <select id="course-program" name="programId" defaultValue="" required className="h-10 rounded-md border border-input bg-background px-3 text-sm">
-          <option value="" disabled>Select a program</option>
-          {programs.map((program) => <option key={program.id} value={program.id}>{program.title}</option>)}
-        </select>
-      </label>
-      <label className="grid gap-2">
-        <Label htmlFor="course-slug">URL key</Label>
-        <Input id="course-slug" value={slug} placeholder="full-stack-software-engineering" readOnly aria-readonly="true" tabIndex={-1} className="bg-slate-100 text-slate-500" />
-        <span className="text-xs text-slate-500">Generated automatically from the course title.</span>
+        <ProgramSelect id="course-program" programs={programs} />
       </label>
       <label className="grid gap-2">
         <Label htmlFor="course-level">Level</Label>

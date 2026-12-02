@@ -21,7 +21,7 @@ export function Navbar({ roles }: { roles: string[] }) {
   const isOverview = pathname === "/dashboard";
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-border bg-background/95 px-4 backdrop-blur supports-backdrop-filter:bg-background/85 sm:px-6">
+    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-border bg-background px-4 sm:px-6">
       <div className="flex min-w-0 items-center gap-3">
         <SidebarTrigger className="-ml-1 text-muted-foreground" />
         <Separator orientation="vertical" className="h-5" />

@@ -2,7 +2,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
-import { hasPermission } from "@/lib/authorization/permissions";
+import { hasAnyPermission, hasPermission } from "@/lib/authorization/permissions";
 import { prisma } from "@/lib/db/prisma";
 import { recordAuditLog } from "@/lib/services/audit-service";
 
@@ -20,7 +20,7 @@ type TaxonomyType = z.infer<typeof typeSchema>;
 export async function GET(request: Request) {
   const actor = await getCurrentUser();
   if (!actor) return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
-  if (!hasPermission(actor, "courses.view")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!hasAnyPermission(actor, ["courses.create", "courses.update"])) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const type = typeSchema.safeParse(new URL(request.url).searchParams.get("type"));
   if (!type.success) return NextResponse.json({ error: "Invalid taxonomy type" }, { status: 400 });
   return NextResponse.json({ data: await listTaxonomy(type.data) });

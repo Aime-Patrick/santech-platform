@@ -1,42 +1,43 @@
 ﻿"use client";
 
-import { motion } from "framer-motion";
 import { Area, AreaChart, CartesianGrid, XAxis } from "recharts";
 import { ArrowRight, BookOpen, CheckCircle2, ClipboardList, GraduationCap, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatCard } from "@/components/shared/stat-card";
+import { StatusBadge } from "@/components/shared/status-badge";
 import type { DashboardData } from "@/lib/services/dashboard-service";
 
 const icons = [BookOpen, GraduationCap, CheckCircle2, ShieldCheck, Users];
 const chartConfig = { value: { label: "Records", color: "#5146e5" } } satisfies ChartConfig;
 
 export function DashboardClient({ dashboard }: { dashboard: DashboardData }) {
+  const router = useRouter();
   const chartData = dashboard.metrics.map((metric) => ({ name: metric.label, value: metric.value }));
 
   return (
     <div className="relative min-h-full pb-10">
       {dashboard.metrics.length > 0 ? (
         <>
-          <motion.div initial="hidden" animate="visible" variants={{ visible: { transition: { staggerChildren: 0.06 } } }} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
             {dashboard.metrics.map((metric, index) => {
               const Icon = icons[index % icons.length];
               return (
-                <motion.div key={metric.key} variants={{ hidden: { opacity: 0, y: 10 }, visible: { opacity: 1, y: 0 } }}>
-                  <StatCard
-                    label={metric.label}
-                    value={metric.value}
-                    icon={Icon}
-                    description={metric.detail}
-                    href={metric.href}
-                    className="border-slate-200/80 bg-white shadow-none ring-0 transition-shadow hover:shadow-sm"
-                  />
-                </motion.div>
+                <StatCard
+                  key={metric.key}
+                  label={metric.label}
+                  value={metric.value}
+                  icon={Icon}
+                  description={metric.detail}
+                  href={metric.href}
+                  className="border-slate-200/80 bg-white shadow-none ring-0"
+                />
               );
             })}
-          </motion.div>
+          </div>
 
           <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[1.15fr_0.85fr]">
             <Card className="border-slate-200/80 bg-white shadow-none ring-0">
@@ -94,9 +95,27 @@ export function DashboardClient({ dashboard }: { dashboard: DashboardData }) {
                       </TableHeader>
                       <TableBody>
                         {dashboard.recentApplications.map((application) => (
-                          <TableRow key={application.id}>
+                          <TableRow
+                            key={application.id}
+                            tabIndex={0}
+                            aria-label={`Open application from ${application.applicantName}`}
+                            onClick={() => router.push(`/dashboard/application-review?applicationId=${encodeURIComponent(application.id)}`)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                router.push(`/dashboard/application-review?applicationId=${encodeURIComponent(application.id)}`);
+                              }
+                            }}
+                            className="cursor-pointer transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                          >
                             <TableCell className="py-3 pl-5">
-                              <div className="font-medium text-slate-900">{application.applicantName}</div>
+                              <Link
+                                href={`/dashboard/application-review?applicationId=${encodeURIComponent(application.id)}`}
+                                onClick={(event) => event.stopPropagation()}
+                                className="font-medium text-slate-900 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                {application.applicantName}
+                              </Link>
                               <div className="mt-0.5 text-xs text-slate-500">{application.email}</div>
                             </TableCell>
                             <TableCell className="max-w-64 truncate py-3 text-sm text-slate-700">{application.courseTitle}</TableCell>
@@ -105,9 +124,10 @@ export function DashboardClient({ dashboard }: { dashboard: DashboardData }) {
                               {new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(application.submittedAt))}
                             </TableCell>
                             <TableCell className="py-3 pr-5">
-                              <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${application.status === "UNDER_REVIEW" ? "bg-blue-50 text-blue-700" : "bg-amber-50 text-amber-700"}`}>
-                                {application.status === "UNDER_REVIEW" ? "Under review" : "Submitted"}
-                              </span>
+                              <StatusBadge
+                                label={application.status === "UNDER_REVIEW" ? "Under review" : "Submitted"}
+                                variant={application.status === "UNDER_REVIEW" ? "info" : "warning"}
+                              />
                             </TableCell>
                           </TableRow>
                         ))}

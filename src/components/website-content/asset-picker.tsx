@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { FileText, Folder, ImagePlus, Plus, Search, Upload } from "lucide-react";
+import { FileText, Folder, ImagePlus, Plus, Search, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,12 +11,26 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { AssetUploadProgress } from "@/components/media/asset-upload-progress";
 import {
   useAssetFolders,
   useCreateAssetFolder,
   useInfiniteAssets,
-  useUploadAsset,
+  useDeleteAsset,
 } from "@/features/website-content";
+import { useAssetUploadQueue } from "@/features/website-content/hooks/use-asset-upload-queue";
+import type { FileWithPreview } from "@/hooks/use-file-upload";
+import { useFileUpload } from "@/hooks/use-file-upload";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 type Asset = {
   id: string;
@@ -31,7 +45,7 @@ type Asset = {
 
 type AssetPickerProps = {
   value: string;
-  onChange: (url: string) => void;
+  onChange: (url: string, asset?: Asset) => void;
   disabled?: boolean;
   kind?: "image" | "video" | "document";
 };
@@ -59,12 +73,34 @@ export function AssetPicker({
   const [folder, setFolder] = React.useState("");
   const [search, setSearch] = React.useState("");
   const [showUpload, setShowUpload] = React.useState(false);
+  const [deleteTarget, setDeleteTarget] = React.useState<Asset | null>(null);
   // The picker root is an all-assets view; clicking a project folder narrows
   // the listing to that folder. This keeps legacy/unfiled assets selectable.
   const assetsQuery = useInfiniteAssets(folder || undefined, open);
   const foldersQuery = useAssetFolders(folder, open);
   const createFolderMutation = useCreateAssetFolder();
-  const uploadMutation = useUploadAsset();
+  const {
+    items: uploadItems,
+    addFiles: addFilesToQueue,
+    retry: retryUpload,
+    dismiss: dismissUpload,
+    clearFinished: clearFinishedUploads,
+    duplicateNotice,
+  } = useAssetUploadQueue();
+  const deleteMutation = useDeleteAsset();
+  const onFilesAdded = React.useCallback((files: FileWithPreview[]) => {
+    addFilesToQueue(files, folder);
+  }, [folder, addFilesToQueue]);
+  const acceptedFiles = kind === "video" ? "video/*" : kind === "document" ? ".pdf,application/pdf" : "image/*";
+  const [fileUploadState, fileUploadActions] = useFileUpload({
+    multiple: true,
+    accept: acceptedFiles,
+    onFilesAdded,
+  });
+  const clearUploadFiles = fileUploadActions.clearFiles;
+  React.useEffect(() => {
+    if (fileUploadState.files.length > 0) clearUploadFiles();
+  }, [fileUploadState.files.length, clearUploadFiles]);
   const assets = assetsQuery.data?.pages.flatMap((page) => page.data) ?? [];
   const {
     isPending: assetsPending,
@@ -73,18 +109,6 @@ export function AssetPicker({
     isFetchingNextPage,
     fetchNextPage,
   } = assetsQuery;
-
-  function upload(files: FileList | null) {
-    if (!files?.length) return;
-
-    Array.from(files).forEach((file) =>
-      uploadMutation.mutate({
-        file,
-        folder,
-      }),
-    );
-    setShowUpload(false);
-  }
 
   const folders = foldersQuery.data?.data ?? [];
   const createFolder = () => {
@@ -230,28 +254,21 @@ export function AssetPicker({
 
           {showUpload ? (
             <div
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={(event) => {
-                event.preventDefault();
-                upload(event.dataTransfer.files);
-              }}
-              className="m-5 flex min-h-64 flex-col items-center justify-center rounded-lg border border-dashed bg-muted/30 p-6 text-center"
+              onDragEnter={fileUploadActions.handleDragEnter}
+              onDragLeave={fileUploadActions.handleDragLeave}
+              onDragOver={fileUploadActions.handleDragOver}
+              onDrop={fileUploadActions.handleDrop}
+              className={`m-5 flex min-h-64 flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-muted/30 p-6 text-center ${fileUploadState.isDragging ? "border-primary bg-primary/5" : ""}`}
             >
-              <Upload className="mb-3 size-7 text-primary" aria-hidden="true" />
-              <p className="mb-4 text-sm text-muted-foreground">
+              <input {...fileUploadActions.getInputProps({ className: "sr-only" })} />
+              <Upload className="size-7 text-primary" aria-hidden="true" />
+              <p className="text-sm text-muted-foreground">
                 Drag files here or choose them from your computer
               </p>
-              <Input
-                type="file"
-                multiple
-                accept={kind === "video" ? "video/*" : kind === "document" ? ".pdf,application/pdf" : "image/*"}
-                onChange={(event) => upload(event.target.files)}
-                disabled={uploadMutation.isPending}
-                className="max-w-sm bg-background"
-              />
-              {uploadMutation.isPending ? (
-                <p className="mt-3 text-xs text-muted-foreground">Uploading…</p>
-              ) : null}
+              <Button type="button" size="sm" onClick={fileUploadActions.openFileDialog}>
+                <Upload className="size-4" aria-hidden="true" /> Choose files
+              </Button>
+              {fileUploadState.errors.map((error) => <p key={error} role="alert" className="text-sm text-destructive">{error}</p>)}
             </div>
           ) : (
             <>
@@ -339,6 +356,9 @@ export function AssetPicker({
                   >
                     Assets {assetsQuery.isError ? null : <span className="text-muted-foreground">({filtered.length})</span>}
                   </h3>
+                  {deleteMutation.isError ? (
+                    <p role="alert" className="mb-3 text-sm text-destructive">Asset could not be deleted. {deleteMutation.error.message}</p>
+                  ) : null}
                   {filtered.length > 0 ? (
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                       {filtered.map((asset) => (
@@ -379,11 +399,25 @@ export function AssetPicker({
                               variant={asset.url === value ? "default" : "outline"}
                               className="h-7 shrink-0 px-2.5 text-xs"
                               onClick={() => {
-                                onChange(asset.url);
+                                onChange(asset.url, asset);
                                 setOpen(false);
                               }}
                             >
                               {asset.url === value ? "Selected" : "Select"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="ghost"
+                              aria-label={`Delete ${asset.publicId.split("/").pop()}`}
+                              title={asset.url === value ? "Remove this asset from the entry before deleting it" : "Delete asset"}
+                              disabled={deleteMutation.isPending || asset.url === value}
+                              onClick={() => {
+                                deleteMutation.reset();
+                                setDeleteTarget(asset);
+                              }}
+                            >
+                              <Trash2 className="size-4 text-destructive" aria-hidden="true" />
                             </Button>
                           </div>
                         </div>
@@ -420,8 +454,51 @@ export function AssetPicker({
               </div>
             </>
           )}
+          {uploadItems.length > 0 || duplicateNotice ? (
+            <div className="border-t px-5 py-4">
+              <AssetUploadProgress
+                items={uploadItems}
+                onRetry={retryUpload}
+                onDismiss={dismissUpload}
+                onClearFinished={clearFinishedUploads}
+              notice={duplicateNotice}
+              />
+            </div>
+          ) : null}
         </DialogContent>
       </Dialog>
+      <AlertDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !deleteMutation.isPending) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this asset?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes “{deleteTarget?.publicId.split("/").pop()}” from the platform and Cloudinary. Any content using its URL may stop displaying.
+            </AlertDialogDescription>
+            {deleteMutation.isError ? <p role="alert" className="text-sm text-destructive">Deletion failed. {deleteMutation.error.message}</p> : null}
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              type="button"
+              variant="destructive"
+              disabled={!deleteTarget || deleteMutation.isPending}
+              onClick={() => {
+                if (!deleteTarget) return;
+                deleteMutation.mutate(deleteTarget.id, {
+                  onSuccess: () => setDeleteTarget(null),
+                });
+              }}
+            >
+              {deleteMutation.isPending ? "Deleting…" : "Delete asset"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

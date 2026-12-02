@@ -26,16 +26,31 @@ export async function POST(request: Request) {
   const learnerRole = await prisma.role.findUnique({ where: { key: "learner" }, select: { id: true } });
   if (!learnerRole) return NextResponse.json({ error: "Learner registration is not configured yet." }, { status: 503 });
 
-  const user = await prisma.user.create({
-    data: {
-      email,
-      firstName: parsed.data.firstName,
-      lastName: parsed.data.lastName,
-      passwordHash: await hashPassword(parsed.data.password),
-      status: "ACTIVE",
-      roles: { create: { roleId: learnerRole.id } },
-    },
-    select: { id: true, email: true, firstName: true, lastName: true },
+  const user = await prisma.$transaction(async (tx) => {
+    const createdUser = await tx.user.create({
+      data: {
+        email,
+        firstName: parsed.data.firstName,
+        lastName: parsed.data.lastName,
+        passwordHash: await hashPassword(parsed.data.password),
+        status: "ACTIVE",
+        roles: { create: { roleId: learnerRole.id } },
+      },
+      select: { id: true, email: true, firstName: true, lastName: true },
+    });
+    const existingLearner = await tx.learnerProfile.findFirst({
+      where: { email: { equals: email, mode: "insensitive" }, userId: null },
+      select: { id: true },
+    });
+    if (existingLearner) {
+      await tx.learnerProfile.update({
+        where: { id: existingLearner.id },
+        data: { userId: createdUser.id, email, firstName: createdUser.firstName, lastName: createdUser.lastName, source: "ACCOUNT_LINKED" },
+      });
+    } else {
+      await tx.learnerProfile.create({ data: { id: createdUser.id, userId: createdUser.id, email, firstName: createdUser.firstName, lastName: createdUser.lastName, source: "ACCOUNT" } });
+    }
+    return createdUser;
   });
 
   await createSession(user.id, parsed.data.rememberMe);

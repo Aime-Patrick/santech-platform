@@ -4,20 +4,18 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePermission } from "@/lib/authorization/permissions";
 import { prisma } from "@/lib/db/prisma";
+import { ensureLearnerProfileForRecordId } from "@/lib/services/learner-service";
 import { issueCertificateForEnrollment } from "@/lib/services/certificate-service";
 import { slugify } from "@/lib/slugify";
-import { sendEnrollmentConfirmationEmail } from "@/lib/email/learner-email";
+import { sendApplicationSubmittedEmail } from "@/lib/email/application-email";
+import { quoteApplicationFee } from "@/lib/services/application-service";
+import { applicationPortalUrl, createApplicationPortalToken } from "@/lib/services/application-portal-service";
+import { notifyApplicationReviewers } from "@/lib/services/notification-service";
 
 const lessonSchema = z.object({
   title: z.string().trim().min(3).max(140),
   description: z.string().trim().max(500).optional(),
   content: z.string().trim().max(10000).optional(),
-});
-
-const cohortSchema = z.object({
-  name: z.string().trim().min(2).max(100),
-  startsAt: z.preprocess((value) => value ? new Date(String(value)) : undefined, z.date().optional()),
-  endsAt: z.preprocess((value) => value ? new Date(String(value)) : undefined, z.date().optional()),
 });
 
 export async function updateCourseStatus(courseId: string, formData: FormData) {
@@ -51,29 +49,36 @@ export async function addLesson(courseId: string, formData: FormData) {
   revalidatePath(`/dashboard/courses/${courseId}`);
 }
 
-export async function createCohort(courseId: string, formData: FormData) {
-  const actor = await requirePermission("cohorts.manage");
-  const parsed = cohortSchema.safeParse({ name: formData.get("name"), startsAt: formData.get("startsAt"), endsAt: formData.get("endsAt") });
-  if (!parsed.success) throw new Error("Enter a valid cohort name and schedule.");
-  const cohort = await prisma.cohort.create({ data: { courseId, ...parsed.data } });
-  await prisma.auditLog.create({ data: { actorId: actor.id, action: "cohort.created", entityType: "Cohort", entityId: cohort.id, metadata: { courseId } } });
-  revalidatePath(`/dashboard/courses/${courseId}`);
-}
-
 export async function assignLearnerToCohort(cohortId: string, formData: FormData) {
   const actor = await requirePermission("cohorts.manage");
-  const learnerId = z.string().min(1).parse(formData.get("learnerId"));
-  const cohort = await prisma.cohort.findUnique({ where: { id: cohortId }, select: { id: true, courseId: true } });
+  const selectedLearnerId = z.string().min(1).parse(formData.get("learnerId"));
+  const learnerId = await ensureLearnerProfileForRecordId(selectedLearnerId);
+  const cohort = await prisma.cohort.findUnique({ where: { id: cohortId }, select: { id: true, courseId: true, programId: true } });
   if (!cohort) throw new Error("Cohort not found");
-  const enrollment = await prisma.enrollment.findFirst({ where: { learnerId, courseId: cohort.courseId, status: { notIn: ["REJECTED", "WITHDRAWN"] } }, select: { id: true } });
-  if (!enrollment) throw new Error("The learner must have an active course application first.");
+  const enrollment = await prisma.enrollment.findFirst({
+    where: {
+      learnerId,
+      status: { notIn: ["REJECTED", "WITHDRAWN"] },
+      ...(cohort.programId
+        ? { course: { programCourses: { some: { programId: cohort.programId } } } }
+        : { courseId: cohort.courseId ?? undefined }),
+    },
+    select: { id: true, courseId: true, applicationId: true, cohortId: true },
+  });
+  if (!enrollment) throw new Error("The learner must be enrolled in a course in this program first.");
 
-  await prisma.$transaction([
-    prisma.cohortMember.upsert({ where: { cohortId_learnerId: { cohortId, learnerId } }, update: {}, create: { cohortId, learnerId } }),
-    prisma.enrollment.update({ where: { id: enrollment.id }, data: { cohortId } }),
-    prisma.auditLog.create({ data: { actorId: actor.id, action: "cohort.member.assigned", entityType: "Cohort", entityId: cohortId, metadata: { learnerId, enrollmentId: enrollment.id } } }),
-  ]);
-  revalidatePath(`/dashboard/courses/${cohort.courseId}`);
+  await prisma.$transaction(async (tx) => {
+    await tx.cohortMember.upsert({ where: { cohortId_learnerId: { cohortId, learnerId } }, update: {}, create: { cohortId, learnerId } });
+    if (enrollment.cohortId && enrollment.cohortId !== cohortId) {
+      await tx.cohortMember.deleteMany({ where: { cohortId: enrollment.cohortId, learnerId } });
+    }
+    await tx.enrollment.update({ where: { id: enrollment.id }, data: { cohortId } });
+    if (enrollment.applicationId) await tx.application.update({ where: { id: enrollment.applicationId }, data: { cohortId } });
+    await tx.auditLog.create({ data: { actorId: actor.id, action: "cohort.member.assigned", entityType: "Cohort", entityId: cohortId, metadata: { learnerId, enrollmentId: enrollment.id } } });
+  });
+  revalidatePath("/dashboard/cohorts");
+  if (cohort.programId) revalidatePath(`/dashboard/programs`);
+  if (cohort.courseId) revalidatePath(`/dashboard/courses/${cohort.courseId}`);
 }
 
 export async function assignInstructorToCourse(courseId: string, formData: FormData) {
@@ -89,29 +94,68 @@ export async function assignInstructorToCourse(courseId: string, formData: FormD
 
 export async function applyForEnrollment(courseId: string) {
   const actor = await requirePermission("enrollments.apply");
+  const learnerId = await ensureLearnerProfileForRecordId(actor.id);
   const course = await prisma.course.findFirst({ where: { id: courseId, status: "PUBLISHED", catalogItem: { category: "Courses" } }, select: { id: true, title: true } });
   if (!course) throw new Error("This course is not open for enrollment.");
-  const existing = await prisma.enrollment.findFirst({ where: { courseId, learnerId: actor.id, status: { notIn: ["REJECTED", "WITHDRAWN"] } } });
-  if (existing) throw new Error("You already have an enrollment for this course. Open your learner account to continue.");
+  const [existingEnrollment, existingApplication] = await Promise.all([
+    prisma.enrollment.findFirst({ where: { courseId, learnerId, status: { notIn: ["REJECTED", "WITHDRAWN"] } }, select: { id: true } }),
+    prisma.application.findFirst({ where: { courseId, applicantId: actor.id, status: { notIn: ["REJECTED", "WITHDRAWN"] } }, select: { id: true } }),
+  ]);
+  if (existingEnrollment || existingApplication) throw new Error("You already have an active application for this course. Check My applications for its status.");
 
-  const enrollment = await prisma.enrollment.create({ data: { courseId, learnerId: actor.id, status: "PENDING" } });
-  await prisma.auditLog.create({ data: { actorId: actor.id, action: "enrollment.applied", entityType: "Enrollment", entityId: enrollment.id, metadata: { courseId } } });
-  await sendEnrollmentConfirmationEmail({ to: actor.email, firstName: actor.firstName, courseTitle: course.title, enrollmentStatus: enrollment.status });
+  const fee = await quoteApplicationFee([courseId]);
+  const portalToken = createApplicationPortalToken();
+  const application = await prisma.application.create({
+    data: {
+      applicantId: actor.id,
+      learnerProfileId: learnerId,
+      type: "TRAINING",
+      courseId,
+      status: "SUBMITTED",
+      submittedAt: new Date(),
+      coverLetter: "Learner dashboard course application",
+      feeAmount: fee.amount,
+      feeCurrency: fee.currency,
+      paymentStatus: fee.amount > 0 ? "DUE" : "NOT_REQUIRED",
+      portalTokenHash: portalToken.tokenHash,
+      portalTokenIssuedAt: portalToken.issuedAt,
+      portalTokenExpiresAt: portalToken.expiresAt,
+    },
+    select: { id: true, status: true, paymentStatus: true },
+  });
+  await prisma.auditLog.create({ data: { actorId: actor.id, action: "application.created", entityType: "Application", entityId: application.id, metadata: { courseId, feeAmount: fee.amount, feeCurrency: fee.currency } } });
+  await notifyApplicationReviewers({ applicationId: application.id, applicantName: `${actor.firstName} ${actor.lastName}`.trim(), detail: course.title });
+  let emailSent = true;
+  try {
+    await sendApplicationSubmittedEmail({ to: actor.email, firstName: actor.firstName, courseTitle: course.title, portalUrl: applicationPortalUrl(portalToken.token), feeAmount: fee.amount, feeCurrency: fee.currency });
+  } catch (error) {
+    emailSent = false;
+    console.error("[course-enrollment] Application email failed:", error);
+  }
   revalidatePath(`/dashboard/courses/${courseId}`);
+  revalidatePath("/dashboard/application-review");
+  revalidatePath("/dashboard/applications");
   revalidatePath("/dashboard/enrollments");
+  return {
+    message: emailSent
+      ? `Your application for ${course.title} has been received.${fee.amount > 0 ? " Payment instructions are in your email and application portal." : " No payment is required."}`
+      : `Your application for ${course.title} has been received, but we could not send the confirmation email.`,
+    application: { id: application.id, status: application.status, paymentStatus: application.paymentStatus },
+  };
 }
 
 export async function markLessonComplete(lessonId: string) {
   const actor = await requirePermission("enrollments.apply");
+  const learnerId = await ensureLearnerProfileForRecordId(actor.id);
   const lesson = await prisma.lesson.findUnique({ where: { id: lessonId }, select: { id: true, courseId: true } });
   if (!lesson) throw new Error("Lesson not found");
-  const enrollment = await prisma.enrollment.findFirst({ where: { learnerId: actor.id, courseId: lesson.courseId, status: { in: ["APPROVED", "ACTIVE", "COMPLETED"] } }, select: { id: true } });
+  const enrollment = await prisma.enrollment.findFirst({ where: { learnerId, courseId: lesson.courseId, status: { in: ["APPROVED", "ACTIVE", "COMPLETED"] } }, select: { id: true } });
   if (!enrollment) throw new Error("Your enrollment must be approved before completing lessons.");
 
-  await prisma.lessonProgress.upsert({ where: { learnerId_lessonId: { learnerId: actor.id, lessonId } }, update: { completedAt: new Date() }, create: { learnerId: actor.id, lessonId, completedAt: new Date() } });
+  await prisma.lessonProgress.upsert({ where: { learnerId_lessonId: { learnerId, lessonId } }, update: { completedAt: new Date() }, create: { learnerId, lessonId, completedAt: new Date() } });
   const [lessonCount, completedLessonCount] = await Promise.all([
     prisma.lesson.count({ where: { courseId: lesson.courseId, status: "PUBLISHED" } }),
-    prisma.lessonProgress.count({ where: { learnerId: actor.id, completedAt: { not: null }, lesson: { courseId: lesson.courseId, status: "PUBLISHED" } } }),
+    prisma.lessonProgress.count({ where: { learnerId, completedAt: { not: null }, lesson: { courseId: lesson.courseId, status: "PUBLISHED" } } }),
   ]);
   if (lessonCount > 0 && completedLessonCount >= lessonCount) {
     const completedEnrollment = await prisma.enrollment.update({ where: { id: enrollment.id }, data: { status: "COMPLETED", completedAt: new Date() }, select: { id: true } });

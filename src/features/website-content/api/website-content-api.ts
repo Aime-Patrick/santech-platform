@@ -9,10 +9,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export async function listWebsiteEntries(contentType?: string | null) {
   const query = contentType ? "?contentType=" + encodeURIComponent(contentType) : "";
-  return request<{ data: WebsiteEntry[] }>("/api/admin/website-content" + query);
+  return request<{ data: WebsiteEntry[] }>("/api/admin/website-content" + query, { cache: "no-store" });
 }
 export async function getWebsiteEntry(id: string) {
-  return request<{ data: WebsiteEntry[] }>("/api/admin/website-content?id=" + encodeURIComponent(id));
+  return request<{ data: WebsiteEntry[] }>("/api/admin/website-content?id=" + encodeURIComponent(id), { cache: "no-store" });
 }
 export async function createWebsiteEntry(input: WebsiteEntryInput) {
   return request<{ data: WebsiteEntry }>("/api/admin/website-content", { method: "POST", body: JSON.stringify(input) });
@@ -38,14 +38,41 @@ export async function listAssetFolders(parent?: string, all = false) {
 export async function createAssetFolder(input: AssetFolderCreateInput) {
   return request<{ data: AssetFolder }>("/api/admin/assets/folders", { method: "POST", body: JSON.stringify(input) });
 }
-export async function uploadAsset(file: File, folder?: string) {
+export type AssetUploadProgress = { loaded: number; total: number; percent: number };
+
+export async function uploadAsset(
+  file: File,
+  folder?: string,
+  onProgress?: (progress: AssetUploadProgress) => void,
+) {
   const form = new FormData();
   form.append("file", file);
   form.append("appFolder", folder ?? "");
-  const response = await fetch("/api/admin/assets", { method: "POST", body: form });
-  const body = (await response.json().catch(() => ({}))) as { data?: Asset; error?: string };
-  if (!response.ok) throw new Error(body.error ?? "The asset upload failed.");
-  return body;
+  return new Promise<{ data?: Asset; error?: string }>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/admin/assets");
+    request.upload.addEventListener("progress", (event) => {
+      if (!event.lengthComputable) return;
+      const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
+      onProgress?.({ loaded: event.loaded, total: event.total, percent });
+    });
+    request.addEventListener("load", () => {
+      let body: { data?: Asset; error?: string } = {};
+      try {
+        body = JSON.parse(request.responseText) as { data?: Asset; error?: string };
+      } catch {
+        body = {};
+      }
+      if (request.status < 200 || request.status >= 300) {
+        reject(new Error(body.error ?? "The asset upload failed."));
+        return;
+      }
+      resolve(body);
+    });
+    request.addEventListener("error", () => reject(new Error("The asset upload failed. Check your connection and try again.")));
+    request.addEventListener("abort", () => reject(new Error("The asset upload was cancelled.")));
+    request.send(form);
+  });
 }
 export async function replaceAsset(id: string, file: File) {
   const form = new FormData(); form.append("id", id); form.append("file", file);

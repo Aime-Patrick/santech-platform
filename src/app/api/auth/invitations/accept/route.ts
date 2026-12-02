@@ -36,6 +36,25 @@ export async function POST(request: Request) {
       const user = await transaction.user.update({ where: { id: invitation.userId }, data: { firstName: parsed.data.firstName, lastName: parsed.data.lastName, passwordHash, status: "ACTIVE" } });
       await transaction.userRole.deleteMany({ where: { userId: user.id } });
       await transaction.userRole.createMany({ data: invitation.roles.map(({ roleId }) => ({ userId: user.id, roleId, assignedBy: invitation.invitedById })) });
+      const learnerRole = await transaction.role.findUnique({ where: { key: "learner" }, select: { id: true } });
+      if (learnerRole && invitation.roles.some(({ roleId }) => roleId === learnerRole.id)) {
+        const existingLearner = await transaction.learnerProfile.findFirst({
+          where: { email: { equals: user.email, mode: "insensitive" }, userId: null },
+          select: { id: true },
+        });
+        if (existingLearner) {
+          await transaction.learnerProfile.update({
+            where: { id: existingLearner.id },
+            data: { userId: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, source: "ACCOUNT_LINKED" },
+          });
+        } else {
+          await transaction.learnerProfile.upsert({
+            where: { userId: user.id },
+            update: { email: user.email, firstName: user.firstName, lastName: user.lastName, source: "ACCOUNT" },
+            create: { id: user.id, userId: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, source: "ACCOUNT" },
+          });
+        }
+      }
       await transaction.auditLog.create({ data: { actorId: user.id, action: "user.invitation.accepted", entityType: "User", entityId: user.id, metadata: { invitationId: invitation.id } } });
       return user;
     });

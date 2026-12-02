@@ -1,5 +1,6 @@
 ﻿import { prisma } from "@/lib/db/prisma";
 import { type PermissionKey, hasPermission } from "@/lib/authorization/permissions";
+import { ensureLearnerProfileForRecordId } from "@/lib/services/learner-service";
 
 type DashboardUser = Parameters<typeof hasPermission>[0];
 
@@ -36,6 +37,7 @@ export async function getDashboardData(user: DashboardUser): Promise<DashboardDa
   const roles = user.roles.filter(({ role }) => role.isActive).map(({ role }) => role.key);
   const can = (permission: PermissionKey | string) => hasPermission(user, permission);
   const learnerOnly = roles.includes("learner") && !roles.some((role) => ["admin", "administrator", "staff"].includes(role));
+  const learnerId = learnerOnly ? await ensureLearnerProfileForRecordId(user.id) : user.id;
   const metrics: DashboardMetric[] = [];
   let recentApplications: RecentDashboardApplication[] = [];
 
@@ -69,7 +71,7 @@ export async function getDashboardData(user: DashboardUser): Promise<DashboardDa
           updatedAt: true,
           applicant: { select: { firstName: true, lastName: true, email: true } },
           course: { select: { title: true } },
-          cohort: { select: { name: true, course: { select: { title: true } } } },
+          cohort: { select: { name: true, program: { select: { title: true } }, course: { select: { title: true } } } },
         },
       }),
     ]);
@@ -78,7 +80,7 @@ export async function getDashboardData(user: DashboardUser): Promise<DashboardDa
       id: application.id,
       applicantName: `${application.applicant.firstName} ${application.applicant.lastName}`.trim(),
       email: application.applicant.email,
-      courseTitle: application.course?.title ?? application.cohort?.course.title ?? application.cohort?.name ?? "General application",
+      courseTitle: application.course?.title ?? application.cohort?.program?.title ?? application.cohort?.course?.title ?? application.cohort?.name ?? "General application",
       type: application.type,
       status: application.status as RecentDashboardApplication["status"],
       submittedAt: (application.submittedAt ?? application.updatedAt).toISOString(),
@@ -87,15 +89,15 @@ export async function getDashboardData(user: DashboardUser): Promise<DashboardDa
 
   if (learnerOnly && can("enrollments.apply")) {
     const [enrollments, completedLessons] = await Promise.all([
-      prisma.enrollment.count({ where: { learnerId: user.id, status: { in: ["PENDING", "APPROVED", "ACTIVE", "COMPLETED"] } } }),
-      prisma.lessonProgress.count({ where: { learnerId: user.id, completedAt: { not: null } } }),
+      prisma.enrollment.count({ where: { learnerId, status: { in: ["PENDING", "APPROVED", "ACTIVE", "COMPLETED"] } } }),
+      prisma.lessonProgress.count({ where: { learnerId, completedAt: { not: null } } }),
     ]);
     metrics.push({ key: "enrollments", label: "My enrollments", value: enrollments, detail: "Courses in your learning path", href: "/dashboard/enrollments", permission: "enrollments.apply" });
     metrics.push({ key: "progress", label: "Lessons completed", value: completedLessons, detail: "Keep your momentum going", href: "/dashboard/courses", permission: "enrollments.apply" });
   }
 
   if (can("certificates.view")) {
-    const value = await prisma.certificate.count({ where: learnerOnly ? { learnerId: user.id, status: "ISSUED" } : { status: "ISSUED" } });
+    const value = await prisma.certificate.count({ where: learnerOnly ? { learnerId, status: "ISSUED" } : { status: "ISSUED" } });
     metrics.push({ key: "certificates", label: learnerOnly ? "My certificates" : "Issued certificates", value, detail: learnerOnly ? "Achievements earned" : "Currently valid", href: "/dashboard/certificates", permission: "certificates.view" });
   }
 

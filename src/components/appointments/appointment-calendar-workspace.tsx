@@ -30,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { slugify } from "@/lib/slugify";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -196,7 +197,7 @@ function BookingList({ events }: { events: AppointmentCalendarEvent[] }) {
             className="grid gap-3 px-4 py-4 transition-colors hover:bg-slate-50/70 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(12rem,1.2fr)_minmax(12rem,1.2fr)_auto] sm:items-center sm:px-5"
           >
             <div className="flex items-center gap-3 sm:block">
-              <span className={`size-2.5 shrink-0 rounded-full ${isCancelled ? "bg-slate-300" : "bg-indigo-600"}`} />
+              <span className={`size-2.5 shrink-0 rounded-full ${isCancelled ? "bg-muted-foreground/40" : "bg-primary"}`} />
               <div>
                 <p className="text-sm font-semibold text-slate-900">{format(start, "EEE, MMM d")}</p>
                 <p className="mt-0.5 text-sm text-slate-500">{format(start, "h:mm a")} – {format(end, "h:mm a")}</p>
@@ -210,7 +211,7 @@ function BookingList({ events }: { events: AppointmentCalendarEvent[] }) {
               <p className="truncate text-sm text-slate-800">{event.attendeeName}</p>
               <p className="truncate text-xs text-slate-500">{event.attendeeEmail}</p>
             </div>
-            <span className={`ml-5 w-fit rounded-full px-2.5 py-1 text-xs font-medium sm:ml-0 ${isCancelled ? "bg-slate-100 text-slate-600" : "bg-indigo-50 text-indigo-700"}`}>
+            <span className={`ml-5 w-fit rounded-full px-2.5 py-1 text-xs font-medium sm:ml-0 ${isCancelled ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary"}`}>
               {isCancelled ? "Cancelled" : "Confirmed"}
             </span>
           </article>
@@ -246,7 +247,7 @@ function EventBlock({
     <button
       type="button"
       title={`${event.appointmentType.title} with ${event.attendeeName}`}
-      className={`absolute inset-x-1 z-20 overflow-hidden rounded-md border-l-4 px-2 py-1 text-left text-xs shadow-sm ${isCancelled ? "border-slate-400 bg-slate-100 text-slate-700 hover:bg-slate-200" : "border-indigo-600 bg-indigo-100 text-indigo-950 hover:bg-indigo-200"}`}
+      className={`absolute inset-x-1 z-20 overflow-hidden rounded-md border-l-4 px-2 py-1 text-left text-xs shadow-sm ${isCancelled ? "border-muted-foreground/50 bg-muted text-muted-foreground hover:bg-muted/80" : "border-primary bg-primary/10 text-primary hover:bg-primary/15"}`}
       style={{ top, height }}
     >
       <span className="block truncate font-semibold">
@@ -628,7 +629,7 @@ function MonthGrid(props: {
                 {events.slice(0, 3).map((event) => (
                   <div
                     key={event.id}
-                    className={`truncate rounded px-2 py-1 text-xs ${event.status === "CANCELLED" ? "bg-slate-100 text-slate-600" : "bg-indigo-100 text-indigo-900"}`}
+                    className={`truncate rounded px-2 py-1 text-xs ${event.status === "CANCELLED" ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary"}`}
                   >
                     <span className="font-semibold">
                       {format(new Date(event.startsAt), "h:mm a")}
@@ -697,10 +698,7 @@ function ScheduleDialog(props: {
       ),
     );
   const createSchedule = (status: "DRAFT" | "PUBLISHED") => {
-    const resolvedSlug = title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)/g, "");
+    const resolvedSlug = slugify(title);
     mutation.mutate(
       {
         title,
@@ -756,6 +754,7 @@ function ScheduleDialog(props: {
 
   if (!props.open || typeof document === "undefined") return null;
 
+  // Portal the schedule editor to document.body so app-shell stacking contexts and calendar scroll areas cannot clip it.
   return createPortal(
     <div
       className="fixed inset-0 z-[1000] grid place-items-center bg-black/10 p-4"
@@ -803,6 +802,7 @@ function ScheduleDialog(props: {
           <div className="grid min-w-0 gap-4 sm:grid-cols-2">
             <div>
               <Label>Duration</Label>
+              {/* Native controls suit the short duration/timezone lists and retain mobile system pickers. */}
               <select
                 value={duration}
                 onChange={(event) => setDuration(event.target.value)}
@@ -1006,6 +1006,7 @@ export function AppointmentCalendarWorkspace() {
             </div>
             <div className="flex items-center gap-2">
               <label htmlFor="appointment-status-filter" className="shrink-0 text-sm text-slate-500">Status</label>
+              {/* This compact filter uses a native select to keep the booking toolbar usable on narrow screens. */}
               <select
                 id="appointment-status-filter"
                 value={statusFilter}

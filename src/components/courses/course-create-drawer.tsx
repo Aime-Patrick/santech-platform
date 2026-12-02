@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { slugify } from "@/lib/slugify";
+import { ProgramSelect } from "@/components/courses/program-select";
 import { useCreateCourse } from "@/features/courses";
 
 
@@ -33,8 +33,6 @@ export function CourseCreateDrawer({ programs, trigger }: CourseCreateDrawerProp
   const [title, setTitle] = useState("");
   const router = useRouter();
   const mutation = useCreateCourse();
-
-  const slug = slugify(title);
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -102,35 +100,7 @@ export function CourseCreateDrawer({ programs, trigger }: CourseCreateDrawerProp
 
             <div className="space-y-1.5">
               <Label htmlFor="create-course-program">Program</Label>
-              <select
-                id="create-course-program"
-                name="programId"
-                required
-                defaultValue=""
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-              >
-                <option value="" disabled>Select a program</option>
-                {programs.map((program) => (
-                  <option key={program.id} value={program.id}>{program.title}</option>
-                ))}
-              </select>
-              <p className="text-[11px] text-muted-foreground">Create the program in the catalog first if it is not listed.</p>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="create-course-slug">URL Key (Slug)</Label>
-              <Input
-                id="create-course-slug"
-                value={slug}
-                placeholder="full-stack-software-engineering"
-                readOnly
-                aria-readonly="true"
-                tabIndex={-1}
-                className="bg-muted text-muted-foreground text-xs"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Auto-generated identifier used for routing and pathway links.
-              </p>
+              <ProgramSelect id="create-course-program" programs={programs} />
             </div>
 
             <div className="grid grid-cols-2 gap-3">

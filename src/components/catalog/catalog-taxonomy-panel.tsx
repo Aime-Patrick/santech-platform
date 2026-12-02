@@ -9,14 +9,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { slugify } from "@/lib/slugify";
 
 const tabs: Array<{ type: TaxonomyType; label: string }> = [
   { type: "category", label: "Categories" },
   { type: "skill", label: "Skills" },
   { type: "tool", label: "Tools" },
 ];
-
-function slugify(value: string) { return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
 
 export function CatalogTaxonomyPanel() {
   const [type, setType] = React.useState<TaxonomyType>("category");

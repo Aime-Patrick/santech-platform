@@ -19,13 +19,19 @@ export async function PATCH(request: Request, context: RouteContext) {
   delete input.sortOrder;
   try {
     const item = await prisma.$transaction(async (transaction) => {
+      const current = await transaction.catalogItem.findUnique({ where: { id }, select: { category: true } });
+      const isProgram = (input.category ?? current?.category) === "Programs";
       const updated = await transaction.catalogItem.update({
         where: { id },
         data: {
           ...input,
           ...(input.rating === undefined ? {} : { rating: input.rating == null ? null : new Prisma.Decimal(input.rating) }),
-          ...(skillIds ? { skills: { deleteMany: {}, create: skillIds.map((skillId, index) => ({ skillId, sortOrder: index })) } } : {}),
-          ...(toolIds ? { tools: { deleteMany: {}, create: toolIds.map((toolId, index) => ({ toolId, sortOrder: index })) } } : {}),
+          ...(isProgram
+            ? { skills: { deleteMany: {} }, tools: { deleteMany: {} } }
+            : {
+                ...(skillIds ? { skills: { deleteMany: {}, create: skillIds.map((skillId, index) => ({ skillId, sortOrder: index })) } } : {}),
+                ...(toolIds ? { tools: { deleteMany: {}, create: toolIds.map((toolId, index) => ({ toolId, sortOrder: index })) } } : {}),
+              }),
         },
       });
       return updated;

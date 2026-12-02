@@ -19,7 +19,7 @@ import { useIssueCertificate } from "@/features/certificates";
 export type EligibleEnrollment = {
   id: string;
   completedAt: Date | string | null;
-  learner: { firstName: string; lastName: string; email: string };
+  learner: { firstName: string; lastName: string; email: string | null };
   course: { title: string };
 };
 
@@ -75,7 +75,7 @@ export function EligibleCompletionsTable({ eligible }: { eligible: EligibleEnrol
                       {item.learner.firstName} {item.learner.lastName}
                     </div>
                     <div className="text-[11px] text-muted-foreground truncate">
-                      {item.learner.email}
+                      {item.learner.email ?? "No email linked"}
                     </div>
                   </TableCell>
                   <TableCell>
